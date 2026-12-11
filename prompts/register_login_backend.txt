@@ -1,0 +1,2735 @@
+Project: Event ticket booking system
+Task: Register and login backend
+
+Ai Link: https://chatgpt.com/share/6b1c3947-25d8-83e8-9502-c445cf50cd67
+Ai Tool: chatgpt
+
+Ai Prompt: give me register and login code in MERN stack for Event ticket booking system which follow SOLID principle and also use JWT token also follow TDD
+register section fields: first name ,last name ,mobile no, email_id, password, isactive with proper validation
+
+Ai Response: 
+Event Ticket Booking System – Register & Login (MERN + SOLID + JWT + TDD)
+We will build a complete Register and Login Authentication Module for your Event Ticket Booking System using:
+MERN
+SOLID
+TDD
+JWT
+
+
+
+
+
+
+
+
+
+
+
+MongoDB
+
+Database
+
+
+
+
+
+
+
+
+
+
+
+Express.js
+
+Backend framework
+
+
+
+
+
+
+
+
+
+
+
+React.js
+
+Frontend
+
+
+
+
+
+
+
+
+
+
+
+Node.js
+
+Runtime
+
+
+
+1. Registration requirements
+The registration form will contain these fields:
+Field	Validation
+First name	Required, 2–30 characters
+Last name	Required, 2–30 characters
+Mobile number	Required, valid 10-digit Indian mobile number
+Email ID	Required, valid email, unique
+Password	Required, minimum 8 characters
+IsActive	Managed by backend, not by public registration
+
+Important security decision: Users should not be allowed to send isactive: true themselves. The backend will assign the initial active status. This prevents users from controlling their own account status.
+Authentication features
+- Register a new user.
+- Prevent duplicate email addresses.
+- Hash passwords using bcrypt.
+- Login using email and password.
+- Generate JWT access tokens.
+- Validate JWT tokens using authentication middleware.
+- Reject inactive users.
+- Validate all incoming registration and login data.
+- Write unit and integration tests using Jest and Supertest.
+2. SOLID architecture
+We will keep each component responsible for one job.
+
+
+backend/
+│
+├── src/
+│   ├── config/
+│   │   └── database.js
+│   │
+│   ├── models/
+│   │   └── user.model.js
+│   │
+│   ├── repositories/
+│   │   └── user.repository.js
+│   │
+│   ├── services/
+│   │   └── auth.service.js
+│   │
+│   ├── controllers/
+│   │   └── auth.controller.js
+│   │
+│   ├── routes/
+│   │   └── auth.routes.js
+│   │
+│   ├── middleware/
+│   │   ├── auth.middleware.js
+│   │   └── error.middleware.js
+│   │
+│   ├── validators/
+│   │   └── auth.validator.js
+│   │
+│   ├── utils/
+│   │   ├── passwordHasher.js
+│   │   └── tokenGenerator.js
+│   │
+│   ├── app.js
+│   └── server.js
+│
+├── tests/
+│   ├── unit/
+│   │   ├── register.test.js
+│   │   └── login.test.js
+│   │
+│   └── integration/
+│       ├── register.test.js
+│       └── login.test.js
+│
+├── .env
+├── .env.example
+└── package.json
+
+frontend/
+│
+└── src/
+    ├── services/
+    │   └── authService.js
+    ├── context/
+    │   └── AuthContext.jsx
+    ├── pages/
+    │   ├── Register.jsx
+    │   └── Login.jsx
+    ├── App.jsx
+    └── main.jsx
+
+How SOLID will be applied
+Principle	Implementation
+S – Single Responsibility	Controller, service, repository and model have separate responsibilities.
+O – Open/Closed	New authentication features can be added without unnecessarily changing existing components.
+L – Liskov Substitution	No unnecessary inheritance; JavaScript composition is preferred.
+I – Interface Segregation	Small, focused dependencies rather than large interfaces.
+D – Dependency Inversion	Services receive repositories and utilities through dependency injection.
+
+3. Install backend dependencies
+Open the terminal inside your backend directory.
+npm init -y
+
+
+Install production dependencies:
+npm install express mongoose bcryptjs jsonwebtoken dotenv cors express-validator
+
+
+Install development dependencies:
+npm install --save-dev jest supertest mongodb-memory-server
+
+Add these scripts to backend/package.json:
+{
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "nodemon src/server.js",
+    "test": "jest --runInBand",
+    "test:unit": "jest --runInBand tests/unit",
+    "test:integration": "jest --runInBand tests/integration"
+  }
+}
+
+
+Also install nodemon:
+npm install --save-dev nodemon
+
+
+4. Configure environment variables
+Create backend/.env.
+PORT=5000
+
+MONGO_URI=mongodb://127.0.0.1:27017/event_ticket_booking
+
+JWT_SECRET=replace_with_a_long_random_secret
+JWT_EXPIRES_IN=1d
+
+NODE_ENV=development
+
+
+Create .env.example with the same variable names but placeholder values. Never commit your real .env file to Git.
+
+5. TDD – Step 1: Write tests first (RED)
+We will follow the RED-GREEN-REFACTOR process.
+RED
+Write failing tests
+
+Write tests before implementing functionality.
+GREEN
+Write minimum code
+
+Implement code until the tests pass.
+REFACTOR
+Improve the architecture
+
+Improve code quality without breaking tests.
+5.1 Unit test – register.test.js
+Create tests/unit/register.test.js.
+
+// Import the authentication service and testing utilities.
+const AuthService = require("../../src/services/auth.service");
+
+describe("Register Unit Tests", () => {
+    let authService;
+    let userRepository;
+    let passwordHasher;
+    let tokenGenerator;
+
+    // Create mock dependencies before each test.
+    beforeEach(() => {
+        userRepository = {
+            findByEmail: jest.fn(),
+            create: jest.fn()
+        };
+
+        passwordHasher = {
+            hash: jest.fn()
+        };
+
+        tokenGenerator = {
+            generate: jest.fn()
+        };
+
+        // Inject dependencies instead of creating them inside the service.
+        authService = new AuthService({
+            userRepository,
+            passwordHasher,
+            tokenGenerator
+        });
+    });
+
+    test("Should register a new user successfully", async () => {
+        const userData = {
+            firstName: "Sahil",
+            lastName: "Patel",
+            mobileNo: "9876543210",
+            email_id: "sahil@gmail.com",
+            password: "Password@123"
+        };
+
+        // Mock repository and utility responses.
+        userRepository.findByEmail.mockResolvedValue(null);
+        passwordHasher.hash.mockResolvedValue("hashedPassword");
+        userRepository.create.mockResolvedValue({
+            _id: "user123",
+            firstName: "Sahil",
+            email_id: "sahil@gmail.com",
+            isActive: true
+        });
+
+        tokenGenerator.generate.mockReturnValue("jwt_token");
+
+        const result = await authService.register(userData);
+
+        expect(userRepository.findByEmail)
+            .toHaveBeenCalledWith("sahil@gmail.com");
+
+        expect(passwordHasher.hash).toHaveBeenCalled();
+
+        expect(userRepository.create).toHaveBeenCalled();
+
+        expect(result.token).toBe("jwt_token");
+    });
+
+    test("Should reject duplicate email", async () => {
+        userRepository.findByEmail.mockResolvedValue({
+            email_id: "sahil@gmail.com"
+        });
+
+        await expect(
+            authService.register({
+                firstName: "Sahil",
+                lastName: "Patel",
+                mobileNo: "9876543210",
+                email_id: "sahil@gmail.com",
+                password: "Password@123"
+            })
+        ).rejects.toThrow("Email already registered");
+    });
+});
+
+5.2 Unit test – login.test.js
+Create tests/unit/login.test.js.
+
+// Import authentication service for isolated unit testing.
+const AuthService = require("../../src/services/auth.service");
+
+describe("Login Unit Tests", () => {
+    let authService;
+    let userRepository;
+    let passwordHasher;
+    let tokenGenerator;
+
+    // Mock all external dependencies.
+    beforeEach(() => {
+        userRepository = {
+            findByEmail: jest.fn()
+        };
+
+        passwordHasher = {
+            compare: jest.fn()
+        };
+
+        tokenGenerator = {
+            generate: jest.fn()
+        };
+
+        authService = new AuthService({
+            userRepository,
+            passwordHasher,
+            tokenGenerator
+        });
+    });
+
+    test("Should login with correct credentials", async () => {
+        userRepository.findByEmail.mockResolvedValue({
+            _id: "user123",
+            email_id: "sahil@gmail.com",
+            password: "hashedPassword",
+            isActive: true
+        });
+
+        passwordHasher.compare.mockResolvedValue(true);
+
+        tokenGenerator.generate.mockReturnValue("jwt_token");
+
+        const result = await authService.login({
+            email_id: "sahil@gmail.com",
+            password: "Password@123"
+        });
+
+        expect(userRepository.findByEmail)
+            .toHaveBeenCalledWith("sahil@gmail.com");
+
+        expect(passwordHasher.compare).toHaveBeenCalled();
+
+        expect(result.token).toBe("jwt_token");
+    });
+
+    test("Should reject incorrect password", async () => {
+        userRepository.findByEmail.mockResolvedValue({
+            _id: "user123",
+            email_id: "sahil@gmail.com",
+            password: "hashedPassword",
+            isActive: true
+        });
+
+        passwordHasher.compare.mockResolvedValue(false);
+
+        await expect(
+            authService.login({
+                email_id: "sahil@gmail.com",
+                password: "WrongPassword@123"
+            })
+        ).rejects.toThrow("Invalid email or password");
+    });
+
+    test("Should reject inactive users", async () => {
+        userRepository.findByEmail.mockResolvedValue({
+            _id: "user123",
+            email_id: "sahil@gmail.com",
+            password: "hashedPassword",
+            isActive: false
+        });
+
+        await expect(
+            authService.login({
+                email_id: "sahil@gmail.com",
+                password: "Password@123"
+            })
+        ).rejects.toThrow("Account is inactive");
+    });
+});
+
+Run the unit tests:
+npm run test:unit
+
+
+Expected: RED
+ The tests will initially fail because we have not implemented the service.
+
+ 6. TDD – Step 2: Implement backend (GREEN)
+Now create the actual backend files.
+6.1 User model
+Create src/models/user.model.js.
+
+const mongoose = require("mongoose");
+
+// Define the structure and validation rules for registered users.
+const userSchema = new mongoose.Schema(
+    {
+        firstName: {
+            type: String,
+            required: [true, "First name is required"],
+            trim: true,
+            minlength: 2,
+            maxlength: 30,
+            match: [/^[\p{L}][\p{L}\s'-]*$/u, "Invalid first name"]
+        },
+
+        lastName: {
+            type: String,
+            required: [true, "Last name is required"],
+            trim: true,
+            minlength: 2,
+            maxlength: 30,
+            match: [/^[\p{L}][\p{L}\s'-]*$/u, "Invalid last name"]
+        },
+
+        mobileNo: {
+            type: String,
+            required: [true, "Mobile number is required"],
+            unique: true,
+            match: [/^[6-9]\d{9}$/, "Invalid Indian mobile number"]
+        },
+
+        email_id: {
+            type: String,
+            required: [true, "Email is required"],
+            unique: true,
+            lowercase: true,
+            trim: true,
+            maxlength: 254,
+            match: [/^[^\s@]+@[^\s@]+\.[^\s@]+$/, "Invalid email"]
+        },
+
+        password: {
+            type: String,
+            required: true,
+            select: false
+        },
+
+        // Only trusted backend code should change account activation.
+        isActive: {
+            type: Boolean,
+            default: true
+        }
+    },
+    {
+        timestamps: true
+    }
+);
+
+// Export the Mongoose model.
+module.exports = mongoose.model("User", userSchema);
+
+Why is password select: false?
+
+It prevents Mongoose from returning the password hash in normal queries. When login needs it, we will explicitly request it.
+6.2 Password hasher
+Create src/utils/passwordHasher.js.
+const bcrypt = require("bcryptjs");
+
+// Keep password hashing and comparison separate from authentication logic.
+class PasswordHasher {
+
+    // Convert plain password into a secure hash.
+    async hash(password) {
+        return bcrypt.hash(password, 12);
+    }
+
+    // Compare entered password with the stored hash.
+    async compare(password, hashedPassword) {
+        return bcrypt.compare(password, hashedPassword);
+    }
+}
+
+// Export a reusable hasher instance.
+module.exports = new PasswordHasher();
+
+
+6.3 JWT token generator
+Create src/utils/tokenGenerator.js.
+
+const jwt = require("jsonwebtoken");
+
+// Keep token generation in one dedicated utility.
+class TokenGenerator {
+
+    // Generate a JWT containing the user's identifier.
+    generate(user) {
+        return jwt.sign(
+            {
+                userId: user._id
+            },
+            process.env.JWT_SECRET,
+            {
+                expiresIn: process.env.JWT_EXPIRES_IN || "1d"
+            }
+        );
+    }
+
+    // Verify token signature and expiry.
+    verify(token) {
+        return jwt.verify(token, process.env.JWT_SECRET);
+    }
+}
+
+// Export a reusable token generator.
+module.exports = new TokenGenerator();
+
+const jwt = require("jsonwebtoken");
+
+// Keep token generation in one dedicated utility.
+class TokenGenerator {
+
+    // Generate a JWT containing the user's identifier.
+    generate(user) {
+        return jwt.sign(
+            {
+                userId: user._id
+            },
+            process.env.JWT_SECRET,
+            {
+                expiresIn: process.env.JWT_EXPIRES_IN || "1d"
+            }
+        );
+    }
+
+    // Verify token signature and expiry.
+    verify(token) {
+        return jwt.verify(token, process.env.JWT_SECRET);
+    }
+}
+
+// Export a reusable token generator.
+module.exports = new TokenGenerator();
+
+6.4 User repository
+Create src/repositories/user.repository.js.
+const User = require("../models/user.model");
+
+// Repository handles database operations only.
+class UserRepository {
+
+    // Find user by email, including password hash for login.
+    async findByEmail(email) {
+        return User.findOne({
+            email_id: email
+        }).select("+password");
+    }
+
+    // Create a new user document.
+    async create(userData) {
+        const user = await User.create(userData);
+
+        // Return a safe user object without the password.
+        return User.findById(user._id).select("-password");
+    }
+
+    // Find a user by their MongoDB ID.
+    async findById(id) {
+        return User.findById(id).select("-password");
+    }
+}
+
+// Export repository.
+module.exports = UserRepository;
+
+6.5 Authentication service
+Create src/services/auth.service.js.
+
+This is the main business logic layer.
+
+// Authentication service contains registration and login business rules.
+class AuthService {
+
+    // Dependencies are injected to follow Dependency Inversion.
+    constructor({ userRepository, passwordHasher, tokenGenerator }) {
+        this.userRepository = userRepository;
+        this.passwordHasher = passwordHasher;
+        this.tokenGenerator = tokenGenerator;
+    }
+
+    // Register a new account.
+    async register(userData) {
+
+        const email = userData.email_id.toLowerCase().trim();
+
+        // Prevent registration with an existing email.
+        const existingUser = await this.userRepository.findByEmail(email);
+
+        if (existingUser) {
+            throw new Error("Email already registered");
+        }
+
+        // Hash password before storing it.
+        const hashedPassword = await this.passwordHasher.hash(
+            userData.password
+        );
+
+        // Build trusted user data; never accept isActive from the request.
+        const newUser = await this.userRepository.create({
+            firstName: userData.firstName,
+            lastName: userData.lastName,
+            mobileNo: userData.mobileNo,
+            email_id: email,
+            password: hashedPassword,
+            isActive: true
+        });
+
+        // Generate authentication token after successful registration.
+        const token = this.tokenGenerator.generate(newUser);
+
+        return {
+            user: newUser,
+            token
+        };
+    }
+
+    // Authenticate an existing user.
+    async login(loginData) {
+
+        const email = loginData.email_id.toLowerCase().trim();
+
+        // Find account using email.
+        const user = await this.userRepository.findByEmail(email);
+
+        // Use a generic message to avoid exposing account existence.
+        if (!user) {
+            throw new Error("Invalid email or password");
+        }
+
+        // Reject disabled accounts.
+        if (!user.isActive) {
+            throw new Error("Account is inactive");
+        }
+
+        // Verify entered password against stored hash.
+        const isPasswordValid = await this.passwordHasher.compare(
+            loginData.password,
+            user.password
+        );
+
+        if (!isPasswordValid) {
+            throw new Error("Invalid email or password");
+        }
+
+        // Generate JWT after successful authentication.
+        const token = this.tokenGenerator.generate(user);
+
+        // Never return password hash to the client.
+        const safeUser = {
+            _id: user._id,
+            firstName: user.firstName,
+            lastName: user.lastName,
+            mobileNo: user.mobileNo,
+            email_id: user.email_id,
+            isActive: user.isActive
+        };
+
+        return {
+            user: safeUser,
+            token
+        };
+    }
+}
+
+// Export service class for dependency injection.
+module.exports = AuthService;
+
+6.6 Registration and login validators
+Create src/validators/auth.validator.js
+
+const { body, validationResult } = require("express-validator");
+
+// Define validation rules for registration.
+const registerValidation = [
+    body("firstName")
+        .trim()
+        .isLength({ min: 2, max: 30 })
+        .withMessage("First name must contain 2-30 characters")
+        .matches(/^[\p{L}][\p{L}\s'-]*$/u)
+        .withMessage("Invalid first name"),
+
+    body("lastName")
+        .trim()
+        .isLength({ min: 2, max: 30 })
+        .withMessage("Last name must contain 2-30 characters")
+        .matches(/^[\p{L}][\p{L}\s'-]*$/u)
+        .withMessage("Invalid last name"),
+
+    body("mobileNo")
+        .trim()
+        .matches(/^[6-9]\d{9}$/)
+        .withMessage("Enter a valid 10-digit Indian mobile number"),
+
+    body("email_id")
+        .trim()
+        .isEmail()
+        .withMessage("Enter a valid email address")
+        .normalizeEmail(),
+
+    body("password")
+        .isString()
+        .isLength({ min: 8, max: 72 })
+        .withMessage("Password must contain 8-72 characters")
+        .matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9\s])\S+$/)
+        .withMessage(
+            "Password must include uppercase, lowercase, number and special character"
+        )
+];
+
+// Define validation rules for login.
+const loginValidation = [
+    body("email_id")
+        .trim()
+        .isEmail()
+        .withMessage("Enter a valid email address")
+        .normalizeEmail(),
+
+    body("password")
+        .isString()
+        .notEmpty()
+        .withMessage("Password is required")
+];
+
+// Return validation errors before controller execution.
+const validateRequest = (req, res, next) => {
+
+    const errors = validationResult(req);
+
+    if (!errors.isEmpty()) {
+        return res.status(400).json({
+            success: false,
+            message: "Validation failed",
+            errors: errors.array().map(error => ({
+                field: error.path,
+                message: error.msg
+            }))
+        });
+    }
+
+    next();
+};
+
+// Export all validators.
+module.exports = {
+    registerValidation,
+    loginValidation,
+    validateRequest
+};
+
+Password rules: Minimum 8 characters, uppercase, lowercase, number and special character. The 72-character maximum is important for bcrypt's byte limit; production validation should also ensure the UTF-8 byte length does not exceed 72.
+6.7 Authentication controller
+Create src/controllers/auth.controller.js.
+
+// Controller handles HTTP requests and responses.
+class AuthController {
+
+    // Receive service through dependency injection.
+    constructor(authService) {
+        this.authService = authService;
+
+        // Preserve this when methods are used as Express callbacks.
+        this.register = this.register.bind(this);
+        this.login = this.login.bind(this);
+    }
+
+    // Handle registration requests.
+    async register(req, res, next) {
+        try {
+            const result = await this.authService.register(req.body);
+
+            return res.status(201).json({
+                success: true,
+                message: "Registration successful",
+                data: result
+            });
+
+        } catch (error) {
+            next(error);
+        }
+    }
+
+    // Handle login requests.
+    async login(req, res, next) {
+        try {
+            const result = await this.authService.login(req.body);
+
+            return res.status(200).json({
+                success: true,
+                message: "Login successful",
+                data: result
+            });
+
+        } catch (error) {
+            next(error);
+        }
+    }
+}
+
+// Export controller class.
+module.exports = AuthController;
+
+6.8 Authentication middleware
+Create src/middleware/auth.middleware.js
+
+// Middleware protects routes that require authentication.
+const tokenGenerator = require("../utils/tokenGenerator");
+const UserRepository = require("../repositories/user.repository");
+
+// Create repository for retrieving authenticated users.
+const userRepository = new UserRepository();
+
+const authenticate = async (req, res, next) => {
+    try {
+        // Read JWT from Authorization header.
+        const authHeader = req.headers.authorization;
+
+        if (!authHeader || !authHeader.startsWith("Bearer ")) {
+            return res.status(401).json({
+                success: false,
+                message: "Authentication token required"
+            });
+        }
+
+        const token = authHeader.split(" ")[1];
+
+        // Verify JWT signature and expiration.
+        const decoded = tokenGenerator.verify(token);
+
+        // Retrieve current account status from database.
+        const user = await userRepository.findById(decoded.userId);
+
+        if (!user || !user.isActive) {
+            return res.status(401).json({
+                success: false,
+                message: "Invalid or inactive account"
+            });
+        }
+
+        // Make authenticated user available to protected controllers.
+        req.user = user;
+
+        next();
+
+    } catch (error) {
+        return res.status(401).json({
+            success: false,
+            message: "Invalid or expired token"
+        });
+    }
+};
+
+module.exports = authenticate;
+
+6.9 Error handling middleware
+Create src/middleware/error.middleware.js
+
+// Centralized error handler keeps controllers clean.
+const errorHandler = (error, req, res, next) => {
+
+    // Handle duplicate MongoDB fields.
+    if (error.code === 11000) {
+        const field = Object.keys(error.keyPattern || {})[0];
+
+        return res.status(409).json({
+            success: false,
+            message: `${field || "Field"} already exists`
+        });
+    }
+
+    // Handle Mongoose schema validation errors.
+    if (error.name === "ValidationError") {
+        return res.status(400).json({
+            success: false,
+            message: "Database validation failed",
+            errors: Object.values(error.errors).map(item => item.message)
+        });
+    }
+
+    // Handle business logic errors.
+    const knownErrors = {
+        "Email already registered": 409,
+        "Invalid email or password": 401,
+        "Account is inactive": 403
+    };
+
+    const statusCode = knownErrors[error.message] || 500;
+
+    // Do not expose internal error details in production.
+    return res.status(statusCode).json({
+        success: false,
+        message: statusCode === 500
+            ? "Internal server error"
+            : error.message
+    });
+};
+
+module.exports = errorHandler;
+
+7. Configure routes and application
+7.1 Authentication routes
+Create src/routes/auth.routes.js
+
+const express = require("express");
+
+const UserRepository = require("../repositories/user.repository");
+const AuthService = require("../services/auth.service");
+const AuthController = require("../controllers/auth.controller");
+
+const passwordHasher = require("../utils/passwordHasher");
+const tokenGenerator = require("../utils/tokenGenerator");
+
+const authenticate = require("../middleware/auth.middleware");
+
+const {
+    registerValidation,
+    loginValidation,
+    validateRequest
+} = require("../validators/auth.validator");
+
+// Create dependencies and inject them into the service.
+const userRepository = new UserRepository();
+
+const authService = new AuthService({
+    userRepository,
+    passwordHasher,
+    tokenGenerator
+});
+
+// Create controller using the authentication service.
+const authController = new AuthController(authService);
+
+const router = express.Router();
+
+// Public registration endpoint.
+router.post(
+    "/register",
+    registerValidation,
+    validateRequest,
+    authController.register
+);
+
+// Public login endpoint.
+router.post(
+    "/login",
+    loginValidation,
+    validateRequest,
+    authController.login
+);
+
+// Protected endpoint to check the logged-in user's details.
+router.get("/me", authenticate, (req, res) => {
+    res.status(200).json({
+        success: true,
+        data: {
+            user: req.user
+        }
+    });
+});
+
+module.exports = router;
+
+7.2 Database connection
+Create src/config/database.js
+
+const mongoose = require("mongoose");
+
+// Connect application to MongoDB.
+const connectDatabase = async () => {
+    try {
+        await mongoose.connect(process.env.MONGO_URI);
+
+        console.log("MongoDB connected successfully");
+
+    } catch (error) {
+        console.error("MongoDB connection failed:", error.message);
+        throw error;
+    }
+};
+
+module.exports = connectDatabase;
+
+7.3 Express application
+Create src/app.js.
+
+const express = require("express");
+const cors = require("cors");
+
+const authRoutes = require("./routes/auth.routes");
+const errorHandler = require("./middleware/error.middleware");
+
+// Create Express application.
+const app = express();
+
+// Enable JSON request parsing.
+app.use(express.json());
+
+// Allow requests from the React frontend.
+app.use(cors({
+    origin: process.env.FRONTEND_URL || "http://localhost:5173"
+}));
+
+// Authentication routes.
+app.use("/api/auth", authRoutes);
+
+// Basic health check.
+app.get("/", (req, res) => {
+    res.status(200).json({
+        success: true,
+        message: "Event Ticket Booking API is running"
+    });
+});
+
+// Handle unknown routes.
+app.use((req, res) => {
+    res.status(404).json({
+        success: false,
+        message: "Route not found"
+    });
+});
+
+// Register error handler after routes.
+app.use(errorHandler);
+
+module.exports = app;
+
+
+7.4 Server entry point
+Create src/server.js.
+require("dotenv").config();
+
+const app = require("./app");
+const connectDatabase = require("./config/database");
+
+// Start server after successful database connection.
+const startServer = async () => {
+    try {
+        await connectDatabase();
+
+        const PORT = process.env.PORT || 5000;
+
+        app.listen(PORT, () => {
+            console.log(`Server running on port ${PORT}`);
+        });
+
+    } catch (error) {
+        console.error("Server startup failed:", error.message);
+        process.exit(1);
+    }
+};
+
+startServer();
+8. TDD – Step 3: Integration tests
+Unit tests check individual business logic. Integration tests check the complete HTTP request and database flow.
+
+Install and configure Jest with MongoDB Memory Server.
+
+Create tests/integration/register.test.js.
+const request = require("supertest");
+const mongoose = require("mongoose");
+const { MongoMemoryServer } = require("mongodb-memory-server");
+
+const app = require("../../src/app");
+const User = require("../../src/models/user.model");
+
+let mongoServer;
+
+// Start temporary MongoDB before integration tests.
+beforeAll(async () => {
+    mongoServer = await MongoMemoryServer.create();
+
+    await mongoose.connect(mongoServer.getUri());
+
+    process.env.JWT_SECRET = "integration_test_secret";
+});
+
+// Clear database between tests.
+afterEach(async () => {
+    await User.deleteMany({});
+});
+
+// Close database after tests.
+afterAll(async () => {
+    await mongoose.disconnect();
+    await mongoServer.stop();
+});
+
+describe("Register Integration Tests", () => {
+
+    test("Should register user successfully", async () => {
+        const response = await request(app)
+            .post("/api/auth/register")
+            .send({
+                firstName: "Sahil",
+                lastName: "Patel",
+                mobileNo: "9876543210",
+                email_id: "sahil@gmail.com",
+                password: "Password@123"
+            });
+
+        expect(response.statusCode).toBe(201);
+
+        expect(response.body.success).toBe(true);
+
+        expect(response.body.data.token).toBeDefined();
+
+        expect(response.body.data.user.email_id)
+            .toBe("sahil@gmail.com");
+
+        expect(response.body.data.user.password).toBeUndefined();
+    });
+
+    test("Should reject duplicate email", async () => {
+        await request(app)
+            .post("/api/auth/register")
+            .send({
+                firstName: "Sahil",
+                lastName: "Patel",
+                mobileNo: "9876543210",
+                email_id: "sahil@gmail.com",
+                password: "Password@123"
+            });
+
+        const response = await request(app)
+            .post("/api/auth/register")
+            .send({
+                firstName: "Rahul",
+                lastName: "Shah",
+                mobileNo: "9876543211",
+                email_id: "sahil@gmail.com",
+                password: "Password@123"
+            });
+
+        expect(response.statusCode).toBe(409);
+    });
+
+    test("Should reject invalid mobile number", async () => {
+        const response = await request(app)
+            .post("/api/auth/register")
+            .send({
+                firstName: "Sahil",
+                lastName: "Patel",
+                mobileNo: "12345",
+                email_id: "sahil@gmail.com",
+                password: "Password@123"
+            });
+
+        expect(response.statusCode).toBe(400);
+    });
+
+    test("Should reject weak password", async () => {
+        const response = await request(app)
+            .post("/api/auth/register")
+            .send({
+                firstName: "Sahil",
+                lastName: "Patel",
+                mobileNo: "9876543210",
+                email_id: "sahil@gmail.com",
+                password: "password"
+            });
+
+        expect(response.statusCode).toBe(400);
+    });
+
+    test("Should not allow user to set isActive", async () => {
+        const response = await request(app)
+            .post("/api/auth/register")
+            .send({
+                firstName: "Sahil",
+                lastName: "Patel",
+                mobileNo: "9876543210",
+                email_id: "sahil@gmail.com",
+                password: "Password@123",
+                isActive: false
+            });
+
+        expect(response.statusCode).toBe(201);
+        expect(response.body.data.user.isActive).toBe(true);
+    });
+});
+Create tests/integration/login.test.js.
+const request = require("supertest");
+const mongoose = require("mongoose");
+const { MongoMemoryServer } = require("mongodb-memory-server");
+
+const app = require("../../src/app");
+const User = require("../../src/models/user.model");
+
+let mongoServer;
+
+// Create a temporary MongoDB database for integration testing.
+beforeAll(async () => {
+    mongoServer = await MongoMemoryServer.create();
+
+    await mongoose.connect(mongoServer.getUri());
+
+    process.env.JWT_SECRET = "integration_test_secret";
+});
+
+// Remove test data after every test.
+afterEach(async () => {
+    await User.deleteMany({});
+});
+
+// Close database connections.
+afterAll(async () => {
+    await mongoose.disconnect();
+    await mongoServer.stop();
+});
+
+describe("Login Integration Tests", () => {
+
+    // Create a registered user before login tests.
+    const registerUser = async () => {
+        await request(app)
+            .post("/api/auth/register")
+            .send({
+                firstName: "Sahil",
+                lastName: "Patel",
+                mobileNo: "9876543210",
+                email_id: "sahil@gmail.com",
+                password: "Password@123"
+            });
+    };
+
+    test("Should login with correct credentials", async () => {
+        await registerUser();
+
+        const response = await request(app)
+            .post("/api/auth/login")
+            .send({
+                email_id: "sahil@gmail.com",
+                password: "Password@123"
+            });
+
+        expect(response.statusCode).toBe(200);
+        expect(response.body.success).toBe(true);
+        expect(response.body.data.token).toBeDefined();
+    });
+
+    test("Should reject incorrect password", async () => {
+        await registerUser();
+
+        const response = await request(app)
+            .post("/api/auth/login")
+            .send({
+                email_id: "sahil@gmail.com",
+                password: "WrongPassword@123"
+            });
+
+        expect(response.statusCode).toBe(401);
+        expect(response.body.message)
+            .toBe("Invalid email or password");
+    });
+
+    test("Should reject non-existing email", async () => {
+        const response = await request(app)
+            .post("/api/auth/login")
+            .send({
+                email_id: "unknown@gmail.com",
+                password: "Password@123"
+            });
+
+        expect(response.statusCode).toBe(401);
+    });
+
+    test("Should reject inactive account", async () => {
+        await registerUser();
+
+        // Simulate account deactivation by an administrator.
+        await User.updateOne(
+            { email_id: "sahil@gmail.com" },
+            { $set: { isActive: false } }
+        );
+
+        const response = await request(app)
+            .post("/api/auth/login")
+            .send({
+                email_id: "sahil@gmail.com",
+                password: "Password@123"
+            });
+
+        expect(response.statusCode).toBe(403);
+        expect(response.body.message).toBe("Account is inactive");
+    });
+});
+Run the tests
+npm run test:unit
+npm run test:integration
+npm test
+Note: Set a JWT secret before running the tests. The integration tests use a temporary database, so they do not require your local MongoDB server.
+9. Test your backend using Postman
+Start your backend:
+npm run dev
+Expected server
+ http://localhost:5000
+Register API
+POST
+http://localhost:5000/api/auth/register
+Request body:
+{
+    "firstName": "Sahil",
+    "lastName": "Patel",
+    "mobileNo": "9876543210",
+    "email_id": "sahil@gmail.com",
+    "password": "Password@123"
+}
+Expected response:
+{
+    "success": true,
+    "message": "Registration successful",
+    "data": {
+        "user": {
+            "_id": "USER_ID",
+            "firstName": "Sahil",
+            "lastName": "Patel",
+            "mobileNo": "9876543210",
+            "email_id": "sahil@gmail.com",
+            "isActive": true
+        },
+        "token": "JWT_TOKEN"
+    }
+}
+Login API
+POST
+http://localhost:5000/api/auth/login
+Request body:
+{
+    "email_id": "sahil@gmail.com",
+    "password": "Password@123"
+}
+Expected response:
+{
+    "success": true,
+    "message": "Login successful",
+    "data": {
+        "user": {
+            "_id": "USER_ID",
+            "firstName": "Sahil",
+            "lastName": "Patel",
+            "mobileNo": "9876543210",
+            "email_id": "sahil@gmail.com",
+            "isActive": true
+        },
+        "token": "JWT_TOKEN"
+    }
+}
+Test protected API
+GET
+http://localhost:5000/api/auth/me
+In Postman, open Authorization:
+- Type: Bearer Token
+- Token: Copy the JWT received after login.
+The server will verify the JWT and return the authenticated user's details.
+10. React frontend implementation
+Now implement the registration and login pages.
+
+Open a terminal inside your frontend directory:
+npm install axios react-router-dom
+10.1 API service
+Create frontend/src/services/authService.js.
+import axios from "axios";
+
+// Centralize backend API configuration.
+const API = axios.create({
+    baseURL: "http://localhost:5000/api"
+});
+
+// Register a new user.
+const register = async (userData) => {
+    const response = await API.post("/auth/register", userData);
+
+    return response.data;
+};
+
+// Login an existing user.
+const login = async (loginData) => {
+    const response = await API.post("/auth/login", loginData);
+
+    return response.data;
+};
+
+// Get logged-in user's profile.
+const getProfile = async (token) => {
+    const response = await API.get("/auth/me", {
+        headers: {
+            Authorization: `Bearer ${token}`
+        }
+    });
+
+    return response.data;
+};
+
+// Export authentication API functions.
+export default {
+    register,
+    login,
+    getProfile
+};
+10.2 Authentication context
+Create frontend/src/context/AuthContext.jsx.
+import { createContext, useContext, useState } from "react";
+
+// Create a shared authentication context.
+const AuthContext = createContext(null);
+
+export const AuthProvider = ({ children }) => {
+
+    // Restore session from sessionStorage when the page reloads.
+    const [token, setToken] = useState(
+        () => sessionStorage.getItem("token")
+    );
+
+    const [user, setUser] = useState(() => {
+        const storedUser = sessionStorage.getItem("user");
+
+        return storedUser ? JSON.parse(storedUser) : null;
+    });
+
+    // Save authenticated user and token after successful login.
+    const saveAuth = (authData) => {
+        sessionStorage.setItem("token", authData.token);
+        sessionStorage.setItem("user", JSON.stringify(authData.user));
+
+        setToken(authData.token);
+        setUser(authData.user);
+    };
+
+    // Clear authentication data during logout.
+    const logout = () => {
+        sessionStorage.removeItem("token");
+        sessionStorage.removeItem("user");
+
+        setToken(null);
+        setUser(null);
+    };
+
+    return (
+        <AuthContext.Provider
+            value={{ user, token, saveAuth, logout }}
+        >
+            {children}
+        </AuthContext.Provider>
+    );
+};
+
+// Custom hook for accessing authentication context.
+export const useAuth = () => {
+    const context = useContext(AuthContext);
+
+    if (!context) {
+        throw new Error("useAuth must be used inside AuthProvider");
+    }
+
+    return context;
+};
+10.3 Registration page
+Create frontend/src/pages/Register.jsx.
+import { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+
+import authService from "../services/authService";
+import { useAuth } from "../context/AuthContext";
+
+const Register = () => {
+
+    const navigate = useNavigate();
+    const { saveAuth } = useAuth();
+
+    // Maintain all registration form values.
+    const [formData, setFormData] = useState({
+        firstName: "",
+        lastName: "",
+        mobileNo: "",
+        email_id: "",
+        password: ""
+    });
+
+    const [error, setError] = useState("");
+    const [loading, setLoading] = useState(false);
+
+    // Update the corresponding form field.
+    const handleChange = (event) => {
+        const { name, value } = event.target;
+
+        setFormData(previous => ({
+            ...previous,
+            [name]: value
+        }));
+    };
+
+    // Submit registration data to backend.
+    const handleSubmit = async (event) => {
+        event.preventDefault();
+
+        setError("");
+        setLoading(true);
+
+        try {
+            const response = await authService.register(formData);
+
+            // Save returned authentication details.
+            saveAuth(response.data);
+
+            // Navigate after successful registration.
+            navigate("/dashboard");
+
+        } catch (error) {
+            // Display validation or server error.
+            const message = error.response?.data?.errors
+                ?.map(item => item.message)
+                .join(", ");
+
+            setError(
+                message ||
+                error.response?.data?.message ||
+                "Registration failed"
+            );
+
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    return (
+        <div className="auth-container">
+            <h2>Create Account</h2>
+
+            {error && <p className="error">{error}</p>}
+
+            <form onSubmit={handleSubmit}>
+
+                <input
+                    type="text"
+                    name="firstName"
+                    placeholder="First Name"
+                    value={formData.firstName}
+                    onChange={handleChange}
+                    minLength="2"
+                    maxLength="30"
+                    pattern="[\p{L}][\p{L}\s'-]*"
+                    required
+                />
+
+                <input
+                    type="text"
+                    name="lastName"
+                    placeholder="Last Name"
+                    value={formData.lastName}
+                    onChange={handleChange}
+                    minLength="2"
+                    maxLength="30"
+                    pattern="[\p{L}][\p{L}\s'-]*"
+                    required
+                />
+
+                <input
+                    type="tel"
+                    name="mobileNo"
+                    placeholder="Mobile Number"
+                    value={formData.mobileNo}
+                    onChange={handleChange}
+                    pattern="[6-9][0-9]{9}"
+                    maxLength="10"
+                    required
+                />
+
+                <input
+                    type="email"
+                    name="email_id"
+                    placeholder="Email Address"
+                    value={formData.email_id}
+                    onChange={handleChange}
+                    maxLength="254"
+                    required
+                />
+
+                <input
+                    type="password"
+                    name="password"
+                    placeholder="Password"
+                    value={formData.password}
+                    onChange={handleChange}
+                    minLength="8"
+                    maxLength="72"
+                    required
+                />
+
+                <button type="submit" disabled={loading}>
+                    {loading ? "Registering..." : "Register"}
+                </button>
+
+            </form>
+
+            <p>
+                Already have an account? <Link to="/login">Login</Link>
+            </p>
+        </div>
+    );
+};
+
+export default Register;
+10.4 Login page
+Create frontend/src/pages/Login.jsx.
+import { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+
+import authService from "../services/authService";
+import { useAuth } from "../context/AuthContext";
+
+const Login = () => {
+
+    const navigate = useNavigate();
+    const { saveAuth } = useAuth();
+
+    // Store login form values.
+    const [formData, setFormData] = useState({
+        email_id: "",
+        password: ""
+    });
+
+    const [error, setError] = useState("");
+    const [loading, setLoading] = useState(false);
+
+    // Update login input values.
+    const handleChange = (event) => {
+        const { name, value } = event.target;
+
+        setFormData(previous => ({
+            ...previous,
+            [name]: value
+        }));
+    };
+
+    // Authenticate user using backend API.
+    const handleSubmit = async (event) => {
+        event.preventDefault();
+
+        setError("");
+        setLoading(true);
+
+        try {
+            const response = await authService.login(formData);
+
+            // Save authentication details.
+            saveAuth(response.data);
+
+            navigate("/dashboard");
+
+        } catch (error) {
+            setError(
+                error.response?.data?.message ||
+                "Login failed"
+            );
+
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    return (
+        <div className="auth-container">
+            <h2>Welcome Back</h2>
+
+            {error && <p className="error">{error}</p>}
+
+            <form onSubmit={handleSubmit}>
+
+                <input
+                    type="email"
+                    name="email_id"
+                    placeholder="Email Address"
+                    value={formData.email_id}
+                    onChange={handleChange}
+                    required
+                />
+
+                <input
+                    type="password"
+                    name="password"
+                    placeholder="Password"
+                    value={formData.password}
+                    onChange={handleChange}
+                    required
+                />
+
+                <button type="submit" disabled={loading}>
+                    {loading ? "Logging in..." : "Login"}
+                </button>
+
+            </form>
+
+            <p>
+                Don't have an account? <Link to="/register">Register</Link>
+            </p>
+        </div>
+    );
+};
+
+export default Login;
+10.5 App.jsx
+Create frontend/src/App.jsx.
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+
+import Register from "./pages/Register";
+import Login from "./pages/Login";
+import { AuthProvider, useAuth } from "./context/AuthContext";
+
+// Protect dashboard from unauthenticated users.
+const ProtectedRoute = ({ children }) => {
+    const { token } = useAuth();
+
+    return token ? children : <Navigate to="/login" replace />;
+};
+
+// Basic dashboard for testing successful authentication.
+const Dashboard = () => {
+    const { user, logout } = useAuth();
+
+    return (
+        <div>
+            <h1>Event Ticket Booking Dashboard</h1>
+
+            <p>
+                Welcome {user?.firstName} {user?.lastName}
+            </p>
+
+            <button onClick={() => logout()}>
+                Logout
+            </button>
+        </div>
+    );
+};
+
+// Configure application routes.
+const App = () => {
+    return (
+        <AuthProvider>
+            <BrowserRouter>
+                <Routes>
+                    <Route path="/" element={<Navigate to="/login" />} />
+
+                    <Route path="/register" element={<Register />} />
+
+                    <Route path="/login" element={<Login />} />
+
+                    <Route
+                        path="/dashboard"
+                        element={
+                            <ProtectedRoute>
+                                <Dashboard />
+                            </ProtectedRoute>
+                        }
+                    />
+                </Routes>
+            </BrowserRouter>
+        </AuthProvider>
+    );
+};
+
+export default App;
+10.6 main.jsx
+import React from "react";
+import ReactDOM from "react-dom/client";
+
+import App from "./App";
+
+// Mount React application into the root HTML element.
+ReactDOM.createRoot(document.getElementById("root")).render(
+    <React.StrictMode>
+        <App />
+    </React.StrictMode>
+);
+10.7 Basic CSS
+Create frontend/src/index.css.
+/* Apply consistent sizing and typography across the application. */
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    font-family: Arial, sans-serif;
+    background: #f3f4f6;
+}
+
+/* Center authentication form on the screen. */
+.auth-container {
+    width: 90%;
+    max-width: 420px;
+    margin: 60px auto;
+    padding: 30px;
+    background: white;
+    border-radius: 10px;
+    box-shadow: 0 3px 15px rgba(0, 0, 0, 0.1);
+}
+
+.auth-container h2 {
+    text-align: center;
+    margin-bottom: 25px;
+}
+
+/* Arrange registration and login fields vertically. */
+.auth-container form {
+    display: flex;
+    flex-direction: column;
+    gap: 15px;
+}
+
+.auth-container input {
+    padding: 12px;
+    border: 1px solid #ccc;
+    border-radius: 5px;
+    font-size: 15px;
+}
+
+.auth-container button {
+    padding: 12px;
+    border: none;
+    border-radius: 5px;
+    background: #2563eb;
+    color: white;
+    font-size: 16px;
+    cursor: pointer;
+}
+
+.auth-container button:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.error {
+    color: #dc2626;
+    font-size: 14px;
+}
+
+.auth-container p {
+    text-align: center;
+}
+Import the CSS in main.jsx:
+import "./index.css";
+11. Run the complete project
+Open two terminals.
+
+Terminal 1 – Backend
+cd backend
+npm run dev
+Terminal 2 – Frontend
+cd frontend
+npm run dev
+Open the React application:
+
+http://localhost:5173
+12. Expected project workflow
+Registration workflow
+1. User enters registration details
+2. Express Validator checks input
+3. Controller receives the request
+4. Auth Service checks duplicate email
+5. Password Hasher hashes password
+6. User Repository saves user in MongoDB
+7. JWT Generator creates token
+8. Frontend receives successful response
+Login workflow
+1. User enters email and password
+2. Backend finds user by email
+3. Check account activation status
+4. Bcrypt compares password
+5. JWT token is generated
+6. Frontend stores authentication session
+7. User accesses protected dashboard
+13. Important security improvements before production
+The implementation above is a learning-ready starting point. Before deploying it:
+1. Add helmet for HTTP security headers.
+2. Add express-rate-limit to protect login and registration against brute-force attempts.
+3. Use secure, HttpOnly, SameSite cookies for JWT storage instead of sessionStorage when using a cookie-based authentication design. Add CSRF protection where applicable.
+4. Validate mobile number uniqueness in the database as well as email uniqueness.
+5. Configure a strong JWT secret and never expose it to React.
+6. Consider email verification before allowing ticket purchases.
+7. Add proper authorization checks for Admin, Organizer and Customer roles when you build the remaining modules.
+Also, add the following to .gitignore:
+node_modules/
+.env
+coverage/
+dist/
+14. Final testing checklist
+Authentication testing progress
+0/16
+[ ] Registration with valid details
+[ ] Registration with duplicate email
+[ ] Registration with duplicate mobile number
+[ ] Registration with invalid email
+[ ] Registration with invalid mobile number
+[ ] Registration with weak password
+[ ] Password is stored as a bcrypt hash
+[ ] User cannot control isActive
+[ ] Login with correct credentials
+[ ] Login with incorrect password
+[ ] Login with inactive account
+[ ] JWT verification
+[ ] Protected route without JWT
+[ ] Protected route with valid JWT
+[ ] All unit tests pass
+[ ] All integration tests pass
+Reset checklist
+My recommendation: Complete and test the backend first, then connect the React frontend. Do not start the event booking, payment or ticket modules until registration, login, password security and protected routes are working correctly.
+
+This structure gives you a good foundation for extending the project with event management, ticket booking, payment integration and role-based access control.
+
+
+
+
+
+Ai Prompt: test code divide into file structure like give helper
+Ai response: Yes. For your Event Ticket Booking System, we should keep the test code properly separated instead of repeating MongoDB setup, test data and helper functions in every test file.
+
+We'll use a reusable test helper structure following clean-code and SOLID principles.
+1. Updated test folder structure
+Inside backend/tests/, create this structure:
+
+tests/
+│
+├── helpers/
+│   ├── database.helper.js
+│   ├── auth.helper.js
+│   ├── testData.helper.js
+│   └── testServer.helper.js
+│
+├── unit/
+│   ├── register.test.js
+│   └── login.test.js
+│
+├── integration/
+│   ├── register.test.js
+│   └── login.test.js
+│
+└── setup/
+    └── jest.setup.js
+
+Responsibility of each helper
+File	Responsibility
+database.helper.js	Connect, clear and disconnect test database
+auth.helper.js	Reusable register and login API requests
+testData.helper.js	Common test user data
+testServer.helper.js	Reusable Supertest instance
+jest.setup.js	Global test environment configuration
+2. Create reusable helper files
+2.1 tests/helpers/testData.helper.js
+Store common registration and login data in one place.
+// Return valid registration data for authentication tests.
+const getValidUserData = (overrides = {}) => {
+    return {
+        firstName: "Sahil",
+        lastName: "Patel",
+        mobileNo: "9876543210",
+        email_id: "sahil@gmail.com",
+        password: "Password@123",
+
+        // Allow individual tests to override specific fields.
+        ...overrides
+    };
+};
+
+// Return valid login credentials.
+const getValidLoginData = (overrides = {}) => {
+    return {
+        email_id: "sahil@gmail.com",
+        password: "Password@123",
+        ...overrides
+    };
+};
+
+module.exports = {
+    getValidUserData,
+    getValidLoginData
+};
+Why use this helper?
+
+Instead of writing the same user object in 10 different test cases, you can call:
+getValidUserData();
+For invalid data:
+getValidUserData({
+    mobileNo: "12345"
+});
+2.2 tests/helpers/database.helper.js
+This helper manages MongoDB Memory Server.
+const mongoose = require("mongoose");
+const { MongoMemoryServer } = require("mongodb-memory-server");
+
+// Store the temporary database instance.
+let mongoServer = null;
+
+// Start an in-memory MongoDB database.
+const connectTestDatabase = async () => {
+    mongoServer = await MongoMemoryServer.create();
+
+    await mongoose.connect(mongoServer.getUri());
+
+    console.log("Test database connected");
+};
+
+// Remove all documents without dropping database indexes.
+const clearTestDatabase = async () => {
+    const collections = mongoose.connection.collections;
+
+    for (const collection of Object.values(collections)) {
+        await collection.deleteMany({});
+    }
+};
+
+// Close MongoDB connection and stop memory server.
+const disconnectTestDatabase = async () => {
+    if (mongoose.connection.readyState !== 0) {
+        await mongoose.disconnect();
+    }
+
+    if (mongoServer) {
+        await mongoServer.stop();
+        mongoServer = null;
+    }
+};
+
+module.exports = {
+    connectTestDatabase,
+    clearTestDatabase,
+    disconnectTestDatabase
+};
+2.3 tests/helpers/testServer.helper.js
+Avoid importing Supertest and Express app repeatedly.
+const request = require("supertest");
+const app = require("../../src/app");
+
+// Create a reusable HTTP testing client.
+const api = request(app);
+
+module.exports = api;
+Now every integration test can simply import:
+const api = require("../helpers/testServer.helper");
+2.4 tests/helpers/auth.helper.js
+Create reusable registration and login functions.
+const api = require("./testServer.helper");
+
+const {
+    getValidUserData,
+    getValidLoginData
+} = require("./testData.helper");
+
+// Send registration request using reusable test data.
+const registerUser = async (overrides = {}) => {
+    return api
+        .post("/api/auth/register")
+        .send(getValidUserData(overrides));
+};
+
+// Send login request using reusable test data.
+const loginUser = async (overrides = {}) => {
+    return api
+        .post("/api/auth/login")
+        .send(getValidLoginData(overrides));
+};
+
+module.exports = {
+    registerUser,
+    loginUser
+};
+2.5 tests/helpers/mockDependencies.helper.js
+This helper is for unit testing. It creates mock dependencies for the authentication service.
+// Create reusable mocked dependencies for AuthService.
+const createMockDependencies = () => {
+
+    const userRepository = {
+        findByEmail: jest.fn(),
+        create: jest.fn(),
+        findById: jest.fn()
+    };
+
+    const passwordHasher = {
+        hash: jest.fn(),
+        compare: jest.fn()
+    };
+
+    const tokenGenerator = {
+        generate: jest.fn()
+    };
+
+    return {
+        userRepository,
+        passwordHasher,
+        tokenGenerator
+    };
+};
+
+module.exports = createMockDependencies;
+3. Jest configuration
+Create backend/jest.config.js.
+module.exports = {
+    // Run backend tests in Node.js.
+    testEnvironment: "node",
+
+    // Load environment configuration before test files.
+    setupFiles: ["<rootDir>/tests/setup/jest.setup.js"],
+
+    // Discover test files.
+    testMatch: [
+        "**/tests/**/*.test.js"
+    ],
+
+    // Clear mock calls between tests.
+    clearMocks: true,
+
+    // Show detailed test results.
+    verbose: true
+};
+Create tests/setup/jest.setup.js.
+// Set a fixed JWT secret for automated tests.
+process.env.JWT_SECRET = "test_jwt_secret_for_event_booking";
+
+// Keep token expiry predictable during testing.
+process.env.JWT_EXPIRES_IN = "1h";
+
+// Set test environment.
+process.env.NODE_ENV = "test";
+Update your package.json scripts:
+{
+    "scripts": {
+        "start": "node src/server.js",
+        "dev": "nodemon src/server.js",
+        "test": "jest --runInBand",
+        "test:unit": "jest --runInBand tests/unit",
+        "test:integration": "jest --runInBand tests/integration"
+    }
+}
+4. Updated unit test files
+Now your unit tests will be much smaller and cleaner.
+4.1 tests/unit/register.test.js
+const AuthService = require("../../src/services/auth.service");
+
+const createMockDependencies = require("../helpers/mockDependencies.helper");
+
+const {
+    getValidUserData
+} = require("../helpers/testData.helper");
+
+describe("Register Unit Tests", () => {
+
+    let authService;
+    let userRepository;
+    let passwordHasher;
+    let tokenGenerator;
+
+    // Initialize mocked dependencies before each test.
+    beforeEach(() => {
+        const mocks = createMockDependencies();
+
+        userRepository = mocks.userRepository;
+        passwordHasher = mocks.passwordHasher;
+        tokenGenerator = mocks.tokenGenerator;
+
+        // Inject mock dependencies into authentication service.
+        authService = new AuthService(mocks);
+    });
+
+    test("Should register a new user successfully", async () => {
+
+        // Arrange: configure successful mock responses.
+        userRepository.findByEmail.mockResolvedValue(null);
+
+        passwordHasher.hash.mockResolvedValue("hashedPassword");
+
+        userRepository.create.mockResolvedValue({
+            _id: "user123",
+            firstName: "Sahil",
+            email_id: "sahil@gmail.com",
+            isActive: true
+        });
+
+        tokenGenerator.generate.mockReturnValue("jwt_token");
+
+        // Act: call registration service.
+        const result = await authService.register(
+            getValidUserData()
+        );
+
+        // Assert: verify expected behavior.
+        expect(userRepository.findByEmail)
+            .toHaveBeenCalledWith("sahil@gmail.com");
+
+        expect(passwordHasher.hash)
+            .toHaveBeenCalledWith("Password@123");
+
+        expect(userRepository.create)
+            .toHaveBeenCalledWith(
+                expect.objectContaining({
+                    email_id: "sahil@gmail.com",
+                    password: "hashedPassword",
+                    isActive: true
+                })
+            );
+
+        expect(result.token).toBe("jwt_token");
+    });
+
+    test("Should reject duplicate email", async () => {
+
+        // Arrange: simulate an existing user.
+        userRepository.findByEmail.mockResolvedValue({
+            email_id: "sahil@gmail.com"
+        });
+
+        // Act and Assert: registration must fail.
+        await expect(
+            authService.register(getValidUserData())
+        ).rejects.toThrow("Email already registered");
+
+        // Ensure password is not hashed for duplicate accounts.
+        expect(passwordHasher.hash).not.toHaveBeenCalled();
+    });
+
+    test("Should not accept isActive from user input", async () => {
+
+        // Arrange: provide isActive as false from client.
+        userRepository.findByEmail.mockResolvedValue(null);
+
+        passwordHasher.hash.mockResolvedValue("hashedPassword");
+
+        userRepository.create.mockResolvedValue({
+            _id: "user123",
+            isActive: true
+        });
+
+        tokenGenerator.generate.mockReturnValue("jwt_token");
+
+        // Act: register user with a manipulated field.
+        await authService.register(
+            getValidUserData({ isActive: false })
+        );
+
+        // Assert: backend always assigns true at registration.
+        expect(userRepository.create).toHaveBeenCalledWith(
+            expect.objectContaining({
+                isActive: true
+            })
+        );
+    });
+});
+4.2 tests/unit/login.test.js
+const AuthService = require("../../src/services/auth.service");
+
+const createMockDependencies = require("../helpers/mockDependencies.helper");
+
+const {
+    getValidLoginData
+} = require("../helpers/testData.helper");
+
+describe("Login Unit Tests", () => {
+
+    let authService;
+    let userRepository;
+    let passwordHasher;
+    let tokenGenerator;
+
+    // Initialize mocks before each test.
+    beforeEach(() => {
+        const mocks = createMockDependencies();
+
+        userRepository = mocks.userRepository;
+        passwordHasher = mocks.passwordHasher;
+        tokenGenerator = mocks.tokenGenerator;
+
+        authService = new AuthService(mocks);
+    });
+
+    test("Should login with correct credentials", async () => {
+
+        // Arrange: simulate an existing active account.
+        userRepository.findByEmail.mockResolvedValue({
+            _id: "user123",
+            email_id: "sahil@gmail.com",
+            password: "hashedPassword",
+            isActive: true
+        });
+
+        passwordHasher.compare.mockResolvedValue(true);
+
+        tokenGenerator.generate.mockReturnValue("jwt_token");
+
+        // Act: authenticate user.
+        const result = await authService.login(
+            getValidLoginData()
+        );
+
+        // Assert: check service behavior.
+        expect(userRepository.findByEmail)
+            .toHaveBeenCalledWith("sahil@gmail.com");
+
+        expect(passwordHasher.compare)
+            .toHaveBeenCalledWith(
+                "Password@123",
+                "hashedPassword"
+            );
+
+        expect(result.token).toBe("jwt_token");
+    });
+
+    test("Should reject incorrect password", async () => {
+
+        userRepository.findByEmail.mockResolvedValue({
+            _id: "user123",
+            email_id: "sahil@gmail.com",
+            password: "hashedPassword",
+            isActive: true
+        });
+
+        passwordHasher.compare.mockResolvedValue(false);
+
+        await expect(
+            authService.login(
+                getValidLoginData({
+                    password: "WrongPassword@123"
+                })
+            )
+        ).rejects.toThrow("Invalid email or password");
+
+        expect(tokenGenerator.generate).not.toHaveBeenCalled();
+    });
+
+    test("Should reject non-existing email", async () => {
+
+        // Simulate account not found.
+        userRepository.findByEmail.mockResolvedValue(null);
+
+        await expect(
+            authService.login(getValidLoginData())
+        ).rejects.toThrow("Invalid email or password");
+
+        expect(passwordHasher.compare).not.toHaveBeenCalled();
+    });
+
+    test("Should reject inactive account", async () => {
+
+        userRepository.findByEmail.mockResolvedValue({
+            _id: "user123",
+            email_id: "sahil@gmail.com",
+            password: "hashedPassword",
+            isActive: false
+        });
+
+        await expect(
+            authService.login(getValidLoginData())
+        ).rejects.toThrow("Account is inactive");
+
+        expect(passwordHasher.compare).not.toHaveBeenCalled();
+    });
+});
+5. Updated integration test files
+Integration tests will now use auth.helper.js, database.helper.js and testData.helper.js.
+5.1 tests/integration/register.test.js
+const User = require("../../src/models/user.model");
+
+const {
+    connectTestDatabase,
+    clearTestDatabase,
+    disconnectTestDatabase
+} = require("../helpers/database.helper");
+
+const { registerUser } = require("../helpers/auth.helper");
+
+describe("Register Integration Tests", () => {
+
+    // Start temporary MongoDB and ensure indexes are ready.
+    beforeAll(async () => {
+        await connectTestDatabase();
+        await User.init();
+    });
+
+    // Clean database before every test.
+    beforeEach(async () => {
+        await clearTestDatabase();
+    });
+
+    // Close database after all tests.
+    afterAll(async () => {
+        await disconnectTestDatabase();
+    });
+
+    test("Should register user successfully", async () => {
+
+        // Act: send registration request.
+        const response = await registerUser();
+
+        // Assert: verify successful registration.
+        expect(response.statusCode).toBe(201);
+
+        expect(response.body.success).toBe(true);
+
+        expect(response.body.data.token).toBeDefined();
+
+        expect(response.body.data.user.email_id)
+            .toBe("sahil@gmail.com");
+
+        expect(response.body.data.user.password).toBeUndefined();
+    });
+
+    test("Should reject duplicate email", async () => {
+
+        // Arrange: register first user.
+        await registerUser();
+
+        // Act: register another user using the same email.
+        const response = await registerUser({
+            firstName: "Rahul",
+            mobileNo: "9876543211"
+        });
+
+        // Assert: duplicate email should be rejected.
+        expect(response.statusCode).toBe(409);
+
+        expect(response.body.message)
+            .toBe("Email already registered");
+    });
+
+    test("Should reject duplicate mobile number", async () => {
+
+        // Arrange: register first user.
+        await registerUser();
+
+        // Act: use existing mobile with a different email.
+        const response = await registerUser({
+            email_id: "rahul@gmail.com"
+        });
+
+        // Assert: duplicate mobile should be rejected.
+        expect(response.statusCode).toBe(409);
+    });
+
+    test("Should reject invalid mobile number", async () => {
+
+        const response = await registerUser({
+            mobileNo: "12345"
+        });
+
+        expect(response.statusCode).toBe(400);
+    });
+
+    test("Should reject invalid email", async () => {
+
+        const response = await registerUser({
+            email_id: "invalid-email"
+        });
+
+        expect(response.statusCode).toBe(400);
+    });
+
+    test("Should reject weak password", async () => {
+
+        const response = await registerUser({
+            password: "password"
+        });
+
+        expect(response.statusCode).toBe(400);
+    });
+
+    test("Should reject missing first name", async () => {
+
+        const response = await registerUser({
+            firstName: ""
+        });
+
+        expect(response.statusCode).toBe(400);
+    });
+
+    test("Should not allow user to set isActive", async () => {
+
+        const response = await registerUser({
+            isActive: false
+        });
+
+        expect(response.statusCode).toBe(201);
+
+        expect(response.body.data.user.isActive).toBe(true);
+    });
+
+    test("Should store hashed password instead of plain password", async () => {
+
+        await registerUser();
+
+        // Read password explicitly for database verification.
+        const savedUser = await User.findOne({
+            email_id: "sahil@gmail.com"
+        }).select("+password");
+
+        expect(savedUser.password).not.toBe("Password@123");
+
+        expect(savedUser.password).toMatch(/^\$2[aby]\$/);
+    });
+});
+5.2 tests/integration/login.test.js
+const User = require("../../src/models/user.model");
+
+const {
+    connectTestDatabase,
+    clearTestDatabase,
+    disconnectTestDatabase
+} = require("../helpers/database.helper");
+
+const {
+    registerUser,
+    loginUser
+} = require("../helpers/auth.helper");
+
+const api = require("../helpers/testServer.helper");
+
+describe("Login Integration Tests", () => {
+
+    // Connect temporary database before running tests.
+    beforeAll(async () => {
+        await connectTestDatabase();
+        await User.init();
+    });
+
+    // Clear previous test data.
+    beforeEach(async () => {
+        await clearTestDatabase();
+    });
+
+    // Disconnect database after testing.
+    afterAll(async () => {
+        await disconnectTestDatabase();
+    });
+
+    test("Should login with correct credentials", async () => {
+
+        // Arrange: create registered account.
+        await registerUser();
+
+        // Act: login with valid credentials.
+        const response = await loginUser();
+
+        // Assert: verify login success.
+        expect(response.statusCode).toBe(200);
+
+        expect(response.body.success).toBe(true);
+
+        expect(response.body.message).toBe("Login successful");
+
+        expect(response.body.data.token).toBeDefined();
+
+        expect(response.body.data.user.email_id)
+            .toBe("sahil@gmail.com");
+    });
+
+    test("Should reject incorrect password", async () => {
+
+        await registerUser();
+
+        const response = await loginUser({
+            password: "WrongPassword@123"
+        });
+
+        expect(response.statusCode).toBe(401);
+
+        expect(response.body.message)
+            .toBe("Invalid email or password");
+    });
+
+    test("Should reject non-existing email", async () => {
+
+        const response = await loginUser({
+            email_id: "unknown@gmail.com"
+        });
+
+        expect(response.statusCode).toBe(401);
+    });
+
+    test("Should reject inactive account", async () => {
+
+        await registerUser();
+
+        // Simulate administrator deactivating the account.
+        await User.updateOne(
+            { email_id: "sahil@gmail.com" },
+            { $set: { isActive: false } }
+        );
+
+        const response = await loginUser();
+
+        expect(response.statusCode).toBe(403);
+
+        expect(response.body.message)
+            .toBe("Account is inactive");
+    });
+
+    test("Should reject missing password", async () => {
+
+        const response = await api
+            .post("/api/auth/login")
+            .send({
+                email_id: "sahil@gmail.com"
+            });
+
+        expect(response.statusCode).toBe(400);
+    });
+
+    test("Should reject login with invalid email format", async () => {
+
+        const response = await api
+            .post("/api/auth/login")
+            .send({
+                email_id: "invalid-email",
+                password: "Password@123"
+            });
+
+        expect(response.statusCode).toBe(400);
+    });
+
+    test("Should access protected route with valid JWT", async () => {
+
+        // Register and obtain a JWT.
+        await registerUser();
+
+        const loginResponse = await loginUser();
+
+        const token = loginResponse.body.data.token;
+
+        // Send token to protected endpoint.
+        const response = await api
+            .get("/api/auth/me")
+            .set("Authorization", `Bearer ${token}`);
+
+        expect(response.statusCode).toBe(200);
+
+        expect(response.body.success).toBe(true);
+
+        expect(response.body.data.user.email_id)
+            .toBe("sahil@gmail.com");
+    });
+
+    test("Should reject protected route without JWT", async () => {
+
+        const response = await api.get("/api/auth/me");
+
+        expect(response.statusCode).toBe(401);
+    });
+
+    test("Should reject invalid JWT", async () => {
+
+        const response = await api
+            .get("/api/auth/me")
+            .set("Authorization", "Bearer invalid_token");
+
+        expect(response.statusCode).toBe(401);
+    });
+});
+6. Final folder structure
+Your complete backend test structure should now look like this:
+
+backend/
+│
+├── src/
+│   ├── config/
+│   ├── controllers/
+│   ├── middleware/
+│   ├── models/
+│   ├── repositories/
+│   ├── routes/
+│   ├── services/
+│   ├── utils/
+│   ├── validators/
+│   ├── app.js
+│   └── server.js
+│
+├── tests/
+│   │
+│   ├── helpers/
+│   │   ├── auth.helper.js
+│   │   ├── database.helper.js
+│   │   ├── mockDependencies.helper.js
+│   │   ├── testData.helper.js
+│   │   └── testServer.helper.js
+│   │
+│   ├── setup/
+│   │   └── jest.setup.js
+│   │
+│   ├── unit/
+│   │   ├── register.test.js
+│   │   └── login.test.js
+│   │
+│   └── integration/
+│       ├── register.test.js
+│       └── login.test.js
+│
+├── .env
+├── .env.example
+├── .gitignore
+├── jest.config.js
+└── package.json
+
+7. Run tests separately
+Command	Purpose
+npm run test:unit	Only unit tests
+npm run test:integration	Only integration tests
+npm test	All tests
+8. How this structure follows SOLID
+- Single Responsibility: Each helper has one responsibility.
+- Open/Closed: You can add payment or event-related test helpers without modifying authentication helpers.
+- Liskov Substitution: No unnecessary inheritance in test utilities.
+- Interface Segregation: Tests use only the helpers they need.
+- Dependency Inversion: Unit tests inject mocked dependencies into AuthService.
+One important correction: Your User model must have unique: true on both email_id and mobileNo. MongoDB unique indexes enforce duplicate mobile prevention at database level. The integration test above verifies this.
+
+Also, remember that these are test helpers, not production business logic. Keep them inside tests/helpers/.
+
+My recommendation is to maintain this same structure when you implement Event, Booking and Payment modules. It will make your project easier to test, maintain and explain during interviews.
