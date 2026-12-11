@@ -1,0 +1,90 @@
+Project: Event ticket booking system
+Task: Create Porject Folder Structure
+
+Ai Link: https://claude.ai/share/d02c7ce2-a356-4410-accd-78ecb99f49f8
+Ai Tool: claude 
+
+Ai Prompt: give me project folder structure for event ticket booking system in MERN stack which follow solid principle
+Ai Response: This structure uses MVC, with React as the view layer, plus service and repository layers on the backend so each part has one job.
+
+event-ticket-booking/
+├── backend/
+│   ├── src/
+│   │   ├── config/              # env.js, db.js
+│   │   ├── models/              # User, Event, Booking, Payment
+│   │   ├── repositories/        # all MongoDB queries
+│   │   │   ├── base.repository.js
+│   │   │   ├── event.repository.js
+│   │   │   └── booking.repository.js
+│   │   ├── services/            # business logic
+│   │   │   ├── auth.service.js
+│   │   │   ├── event.service.js
+│   │   │   ├── booking.service.js
+│   │   │   ├── payment/
+│   │   │   │   ├── payment.service.js
+│   │   │   │   └── providers/   # razorpay.js, stripe.js
+│   │   │   └── notification/
+│   │   │       └── channels/    # email.js, sms.js
+│   │   ├── controllers/         # HTTP request and response only
+│   │   ├── routes/              # auth, event, booking routes
+│   │   ├── middleware/          # auth, role, validate, error
+│   │   ├── validators/          # request schemas
+│   │   ├── utils/               # ApiError, logger, asyncHandler
+│   │   ├── container.js         # wires dependencies together
+│   │   ├── app.js
+│   │   └── server.js
+│   ├── tests/
+│   │   ├── unit/
+│   │   └── integration/
+│   ├── .env.example
+│   └── package.json
+│
+├── frontend/
+│   ├── src/
+│   │   ├── api/                 # httpClient.js, eventApi.js, bookingApi.js
+│   │   ├── components/          # shared UI: Button, Modal, Input
+│   │   ├── features/
+│   │   │   ├── auth/            # components/, hooks/, pages/
+│   │   │   ├── events/
+│   │   │   └── bookings/
+│   │   ├── context/             # AuthContext
+│   │   ├── layouts/
+│   │   ├── routes/              # AppRoutes, ProtectedRoute
+│   │   ├── utils/
+│   │   ├── App.jsx
+│   │   └── main.jsx
+│   ├── tests/
+│   ├── tailwind.config.js
+│   └── package.json
+│
+├── .gitignore
+└── README.md
+
+
+How it maps to SOLID:
+
+Single responsibility: controllers handle HTTP, services hold business rules, and repositories talk to the database.
+Open/closed: you can add a payment gateway or notification channel as a new file, without rewriting the booking logic.
+Liskov substitution: every payment provider should accept the same inputs and return the same result shape, so any one can replace another.
+Interface segregation: keep services and React hooks small and focused, so callers don't depend on methods they never use.
+Dependency inversion: services receive their dependencies instead of importing them directly, which also makes testing easier.
+
+For example:
+// services/booking.service.js
+class BookingService {
+  constructor({ bookingRepository, eventRepository, paymentService }) {
+    this.bookings = bookingRepository;
+    this.events = eventRepository;
+    this.payments = paymentService;
+  }
+}
+module.exports = BookingService;
+
+// container.js
+const bookingService = new BookingService({
+  bookingRepository,
+  eventRepository,
+  paymentService,
+});
+
+When you write the booking logic, reserve seats with an atomic update (such as findOneAndUpdate with an availableSeats: { $gte: quantity } condition). This stops two users from overselling the same event.
