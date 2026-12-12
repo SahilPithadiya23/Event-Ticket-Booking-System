@@ -1,0 +1,2415 @@
+Project: Event ticket booking system
+Task: category backend
+
+Ai Link: https://chatgpt.com/share/6b1d5f5c-af84-83e8-965f-339796816b6b
+Ai Tool: chatgpt
+
+Ai Prompts:My Event Ticket Booking System uses Node.js, Express, MongoDB and JWT in a layered structure (model, repository, service, controller, routes).
+Move the event "category" enum (concert, conference, sports, theatre) into a separate Category collection with admin CRUD; events store its ObjectId but requests send the name.
+Block deleting a category that is in use, validate with Zod, and add a migration script for existing events.
+Strictly follow SOLID principles (with dependency injection) and TDD: show Jest unit tests first, then the code that passes them (Red, Green, Refactor).
+Give full code for all new and changed files with clear English comments, and explain in simple how SOLID is applied
+
+Ai response: Event Ticket Booking System – Dynamic Category Management (SOLID + TDD)
+We'll implement this feature in your existing Node.js project without changing your overall layered architecture.
+
+Your current project already uses:
+- Node.js and Express
+- MongoDB and Mongoose
+- JWT authentication
+- Model → Repository → Service → Controller → Routes
+- Zod validation for event requests
+- Jest for unit and integration testing
+- Dependency injection in services and controllers
+- ApiError for application errors
+We'll preserve these conventions.
+1. What we are going to build
+Currently, your Event model stores the category as a string:
+category: {
+    type: String,
+    required: true,
+    enum: ["concert", "conference", "sports", "theatre"]
+}
+We will replace this with a separate Category collection.
+New database relationship
+Category Collection
+
+MongoDB collection: categories
+
+_id | name | description
+
+concert · conference · sports · theatre
+One category → Many events
+Event Collection
+
+MongoDB collection: events
+
+eventCode | name | venue | category
+
+category = Category ObjectId
+Example Category document:
+{
+    "_id": "675abc123456789012345678",
+    "name": "concert",
+    "description": "Live music events"
+}
+Example Event document:
+{
+    "eventCode": "EVT101",
+    "name": "Music Night",
+    "venue": "Ahmedabad",
+    "category": "675abc123456789012345678",
+    "ticketPrice": 500,
+    "totalSeats": 100,
+    "availableSeats": 100
+}
+Important: The frontend and Postman will continue sending "concert" as the category. The backend will find its MongoDB document and store its ObjectId.
+2. API design
+Admin Category APIs
+Method	Endpoint	Purpose
+POST	/api/categories	Create category
+GET	/api/categories	Get all categories
+GET	/api/categories/:id	Get category by ID
+PUT	/api/categories/:id	Update category
+DELETE	/api/categories/:id	Delete category
+All category management endpoints require JWT authentication and admin authorization.
+Event APIs
+Your existing event endpoints remain unchanged:
+Method	Endpoint	Category behaviour
+POST	/api/events	Accept category name
+PUT	/api/events/:id	Accept category name
+GET	/api/events	Return populated category
+DELETE	/api/events/:id	Existing behaviour
+Important business rules
+1. Category names must be unique.
+2. Category names are stored in lowercase.
+3. An event can only use an existing category.
+4. A category referenced by an event cannot be deleted.
+5. Invalid category names return HTTP 404.
+6. Only admins can manage categories.
+7. Category validation uses Zod, not a hard-coded enum.
+3. TDD – Red, Green, Refactor
+We'll write the tests first, then implement code to make them pass.
+RED
+Write failing tests
+Verify category creation, duplicate rejection, category lookup, event reference resolution and deletion protection.GREEN
+Write implementation
+Implement models, repositories, services, controllers, validators and routes.REFACTOR
+Improve the design
+Keep database operations separate from business rules, inject dependencies and remove duplicate logic.
+3.1 CategoryService unit tests – write these first
+Create:
+
+tests/unit/category.service.test.js
+
+const CategoryService = require("../../src/services/category.service");
+const ApiError = require("../../src/utils/ApiError");
+
+describe("CategoryService", () => {
+    let categoryRepository;
+    let eventRepository;
+    let service;
+
+    beforeEach(() => {
+        categoryRepository = {
+            create: jest.fn(async data => ({
+                _id: "cat-1",
+                ...data
+            })),
+            findAll: jest.fn().mockResolvedValue([]),
+            findById: jest.fn().mockResolvedValue({
+                _id: "cat-1",
+                name: "concert"
+            }),
+            findByName: jest.fn().mockResolvedValue(null),
+            updateById: jest.fn(),
+            deleteById: jest.fn()
+        };
+
+        eventRepository = {
+            countByCategoryId: jest.fn().mockResolvedValue(0)
+        };
+
+        service = new CategoryService({
+            categoryRepository,
+            eventRepository
+        });
+    });
+
+    test("should create category with lowercase name", async () => {
+        const result = await service.createCategory({
+            name: "CONCERT",
+            description: "Music events"
+        });
+
+        expect(result.name).toBe("concert");
+
+        expect(categoryRepository.create).toHaveBeenCalledWith({
+            name: "concert",
+            description: "Music events"
+        });
+    });
+
+    test("should reject duplicate category", async () => {
+        categoryRepository.findByName.mockResolvedValue({
+            _id: "existing",
+            name: "concert"
+        });
+
+        await expect(
+            service.createCategory({
+                name: "concert",
+                description: "Music"
+            })
+        ).rejects.toMatchObject({
+            statusCode: 409
+        });
+
+        expect(categoryRepository.create).not.toHaveBeenCalled();
+    });
+
+    test("should prevent deleting category used by events", async () => {
+        eventRepository.countByCategoryId.mockResolvedValue(3);
+
+        await expect(
+            service.deleteCategory("cat-1")
+        ).rejects.toMatchObject({
+            statusCode: 409
+        });
+
+        expect(categoryRepository.deleteById)
+            .not.toHaveBeenCalled();
+    });
+
+    test("should delete category when no events use it", async () => {
+        categoryRepository.deleteById.mockResolvedValue({
+            _id: "cat-1",
+            name: "concert"
+        });
+
+        const result = await service.deleteCategory("cat-1");
+
+        expect(result.name).toBe("concert");
+
+        expect(categoryRepository.deleteById)
+            .toHaveBeenCalledWith("cat-1");
+    });
+
+    test("should reject deletion of nonexistent category", async () => {
+        categoryRepository.findById.mockResolvedValue(null);
+
+        await expect(
+            service.deleteCategory("invalid-id")
+        ).rejects.toMatchObject({
+            statusCode: 404
+        });
+
+        expect(categoryRepository.deleteById)
+            .not.toHaveBeenCalled();
+    });
+
+    test("should reject updating nonexistent category", async () => {
+        categoryRepository.findById.mockResolvedValue(null);
+
+        await expect(
+            service.updateCategory("invalid-id", {
+                name: "sports"
+            })
+        ).rejects.toMatchObject({
+            statusCode: 404
+        });
+    });
+});
+
+3.2 EventService unit tests – write these first
+Create or update:
+
+tests/unit/event.service.test.js
+
+These tests extend your existing EventService test structure.
+
+const EventService = require("../../src/services/event.service");
+
+describe("EventService - Dynamic Categories", () => {
+    let eventRepository;
+    let categoryRepository;
+    let service;
+
+    const future = "2030-05-20T10:00:00.000Z";
+
+    beforeEach(() => {
+        eventRepository = {
+            findByEventCode: jest.fn().mockResolvedValue(null),
+            create: jest.fn(async data => data),
+            findById: jest.fn().mockResolvedValue({
+                _id: "event-1"
+            }),
+            updateById: jest.fn(),
+            deleteById: jest.fn(),
+            findUpcoming: jest.fn().mockResolvedValue([]),
+            countUpcoming: jest.fn().mockResolvedValue(0)
+        };
+
+        categoryRepository = {
+            findByName: jest.fn().mockResolvedValue({
+                _id: "cat-123",
+                name: "concert"
+            }),
+            findAll: jest.fn()
+        };
+
+        service = new EventService({
+            eventRepository,
+            categoryRepository,
+            clock: () => new Date("2029-01-01T00:00:00.000Z")
+        });
+    });
+
+    test("should resolve category name into MongoDB ObjectId", async () => {
+        await service.createEvent({
+            eventCode: "EVT101",
+            name: "Music Night",
+            venue: "Ahmedabad",
+            category: "concert",
+            dateTime: future,
+            ticketPrice: 500,
+            totalSeats: 100
+        });
+
+        expect(categoryRepository.findByName)
+            .toHaveBeenCalledWith("concert");
+
+        expect(eventRepository.create).toHaveBeenCalledWith(
+            expect.objectContaining({
+                category: "cat-123"
+            })
+        );
+    });
+
+    test("should reject nonexistent category", async () => {
+        categoryRepository.findByName.mockResolvedValue(null);
+
+        await expect(
+            service.createEvent({
+                eventCode: "EVT102",
+                name: "Music Night",
+                venue: "Ahmedabad",
+                category: "festival",
+                dateTime: future,
+                ticketPrice: 500,
+                totalSeats: 100
+            })
+        ).rejects.toMatchObject({
+            statusCode: 404
+        });
+
+        expect(eventRepository.create).not.toHaveBeenCalled();
+    });
+
+    test("should resolve category name while updating event", async () => {
+        await service.updateEvent("event-1", {
+            category: "concert"
+        });
+
+        expect(eventRepository.updateById).toHaveBeenCalledWith(
+            "event-1",
+            expect.objectContaining({
+                category: "cat-123"
+            })
+        );
+    });
+});
+
+RED result: These tests should initially fail because CategoryService and the dynamic category dependency do not exist yet. That is expected.
+4. GREEN – Implementation
+Now let's implement the files required to pass those tests.
+4.1 New Category Model
+Create:
+
+src/models/category.model.js
+
+const mongoose = require("mongoose");
+
+// Store event categories independently from events.
+const categorySchema = new mongoose.Schema({
+    name: {
+        type: String,
+        required: true,
+        unique: true,
+        trim: true,
+        lowercase: true,
+        minlength: 2,
+        maxlength: 50
+    },
+
+    description: {
+        type: String,
+        trim: true,
+        maxlength: 200,
+        default: ""
+    }
+}, {
+    timestamps: true
+});
+
+// Export the Category model.
+module.exports = mongoose.model("Category", categorySchema);
+
+4.2 New Category Repository
+Create:
+
+src/repositories/category.repository.js
+
+const Category = require("../models/category.model");
+
+// Repository handles database operations only.
+class CategoryRepository {
+    constructor(CategoryModel = Category) {
+        this.Category = CategoryModel;
+    }
+
+    create(data) {
+        return this.Category.create(data);
+    }
+
+    findAll() {
+        return this.Category.find().sort({ name: 1 });
+    }
+
+    findById(id) {
+        return this.Category.findById(id);
+    }
+
+    findByName(name) {
+        return this.Category.findOne({
+            name: name.toLowerCase().trim()
+        });
+    }
+
+    updateById(id, updates) {
+        return this.Category.findByIdAndUpdate(
+            id,
+            updates,
+            {
+                new: true,
+                runValidators: true
+            }
+        );
+    }
+
+    deleteById(id) {
+        return this.Category.findByIdAndDelete(id);
+    }
+}
+
+module.exports = CategoryRepository;
+
+4.3 Update Event Repository
+Modify:
+
+src/repositories/event.repository.js
+
+We need two important changes:
+- Add category reference population.
+- Add countByCategoryId() to check whether events use a category.
+
+const Event = require("../models/event.model");
+
+// Repository isolates MongoDB queries from business logic.
+class EventRepository {
+    constructor(EventModel = Event) {
+        this.Event = EventModel;
+    }
+
+    async create(data) {
+        const event = await this.Event.create(data);
+
+        // Return the event with its category details.
+        return this.Event.findById(event._id)
+            .populate("category", "name description");
+    }
+
+    findById(id) {
+        return this.Event.findById(id)
+            .populate("category", "name description");
+    }
+
+    findByEventCode(eventCode, excludeId = null) {
+        const filter = {
+            eventCode: eventCode.toUpperCase()
+        };
+
+        if (excludeId) {
+            filter._id = { $ne: excludeId };
+        }
+
+        return this.Event.findOne(filter);
+    }
+
+    updateById(id, updates) {
+        return this.Event.findByIdAndUpdate(
+            id,
+            updates,
+            {
+                new: true,
+                runValidators: true
+            }
+        ).populate("category", "name description");
+    }
+
+    deleteById(id) {
+        return this.Event.findByIdAndDelete(id);
+    }
+
+    findUpcoming(filters, { page, limit }) {
+        return this.Event.find(filters)
+            .populate("category", "name description")
+            .sort({ dateTime: 1 })
+            .skip((page - 1) * limit)
+            .limit(limit);
+    }
+
+    countUpcoming(filters) {
+        return this.Event.countDocuments(filters);
+    }
+
+    // Count events referencing a particular category.
+    countByCategoryId(categoryId) {
+        return this.Event.countDocuments({
+            category: categoryId
+        });
+    }
+}
+
+module.exports = EventRepository;
+
+4.4 Update Event Model
+Modify:
+
+src/models/event.model.js
+
+The main change is the category property.
+
+const mongoose = require("mongoose");
+
+// Event schema stores the Category document reference.
+const eventSchema = new mongoose.Schema({
+    eventCode: {
+        type: String,
+        required: true,
+        unique: true,
+        trim: true,
+        uppercase: true,
+        minlength: 3,
+        maxlength: 30
+    },
+
+    name: {
+        type: String,
+        required: true,
+        trim: true,
+        maxlength: 120
+    },
+
+    venue: {
+        type: String,
+        required: true,
+        trim: true,
+        maxlength: 150
+    },
+
+    // Reference to the Category collection.
+    category: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Category",
+        required: true
+    },
+
+    dateTime: {
+        type: Date,
+        required: true
+    },
+
+    ticketPrice: {
+        type: Number,
+        required: true,
+        min: 0
+    },
+
+    totalSeats: {
+        type: Number,
+        required: true,
+        min: 1,
+        validate: Number.isInteger
+    },
+
+    availableSeats: {
+        type: Number,
+        required: true,
+        min: 0,
+        validate: Number.isInteger
+    },
+
+    isActive: {
+        type: Boolean,
+        default: true
+    }
+
+}, {
+    timestamps: true
+});
+
+// Indexes support common event queries.
+eventSchema.index({ isActive: 1, dateTime: 1 });
+eventSchema.index({ category: 1, venue: 1 });
+eventSchema.index({ ticketPrice: 1 });
+
+module.exports = mongoose.model("Event", eventSchema);
+
+Notice that the old enum is completely removed.
+
+Mongoose now stores an ObjectId and uses ref: "Category" for population.
+4.5 New Category Service
+Create:
+
+src/services/category.service.js
+
+This is where the business rules belong.
+
+const ApiError = require("../utils/ApiError");
+
+// Service handles category business rules.
+// Database dependencies are injected through the constructor.
+class CategoryService {
+    constructor({ categoryRepository, eventRepository }) {
+        this.categoryRepository = categoryRepository;
+        this.eventRepository = eventRepository;
+    }
+
+    // Create a new category.
+    async createCategory(input) {
+        const name = input.name.trim().toLowerCase();
+
+        // Prevent duplicate category names.
+        const existing = await this.categoryRepository.findByName(name);
+
+        if (existing) {
+            throw new ApiError(409, "Category already exists.");
+        }
+
+        return this.categoryRepository.create({
+            name,
+            description: input.description?.trim() || ""
+        });
+    }
+
+    // Return all available categories.
+    async getAllCategories() {
+        return this.categoryRepository.findAll();
+    }
+
+    // Find category by MongoDB ID.
+    async getCategoryById(id) {
+        const category = await this.categoryRepository.findById(id);
+
+        if (!category) {
+            throw new ApiError(404, "Category not found.");
+        }
+
+        return category;
+    }
+
+    // Update an existing category.
+    async updateCategory(id, input) {
+        const existing = await this.categoryRepository.findById(id);
+
+        if (!existing) {
+            throw new ApiError(404, "Category not found.");
+        }
+
+        const updates = {};
+
+        if (input.name !== undefined) {
+            const name = input.name.trim().toLowerCase();
+
+            const duplicate =
+                await this.categoryRepository.findByName(name);
+
+            if (duplicate && duplicate._id.toString() !== id.toString()) {
+                throw new ApiError(409, "Category already exists.");
+            }
+
+            updates.name = name;
+        }
+
+        if (input.description !== undefined) {
+            updates.description = input.description.trim();
+        }
+
+        return this.categoryRepository.updateById(id, updates);
+    }
+
+    // Delete only categories that are not used by any event.
+    async deleteCategory(id) {
+        const category = await this.categoryRepository.findById(id);
+
+        if (!category) {
+            throw new ApiError(404, "Category not found.");
+        }
+
+        // Check whether events reference this category.
+        const eventCount =
+            await this.eventRepository.countByCategoryId(id);
+
+        if (eventCount > 0) {
+            throw new ApiError(
+                409,
+                "Cannot delete category because events are using it."
+            );
+        }
+
+        return this.categoryRepository.deleteById(id);
+    }
+}
+
+module.exports = CategoryService;
+
+Why inject eventRepository here?
+
+The CategoryService needs to know whether events are using a category.
+
+It does not need to import the Event model or execute MongoDB queries directly.
+
+The repository handles that responsibility.
+4.6 New Category Controller
+Create:
+
+src/controllers/category.controller.js
+
+class CategoryController {
+    constructor({ categoryService }) {
+        this.categoryService = categoryService;
+
+        this.create = this.create.bind(this);
+        this.list = this.list.bind(this);
+        this.getById = this.getById.bind(this);
+        this.update = this.update.bind(this);
+        this.remove = this.remove.bind(this);
+    }
+
+    // Create category.
+    async create(req, res, next) {
+        try {
+            const category =
+                await this.categoryService.createCategory(req.body);
+
+            return res.status(201).json({
+                success: true,
+                message: "Category created successfully.",
+                data: category
+            });
+        } catch (error) {
+            next(error);
+        }
+    }
+
+    // Get all categories.
+    async list(req, res, next) {
+        try {
+            const categories =
+                await this.categoryService.getAllCategories();
+
+            return res.status(200).json({
+                success: true,
+                count: categories.length,
+                data: categories
+            });
+        } catch (error) {
+            next(error);
+        }
+    }
+
+    // Get category by ID.
+    async getById(req, res, next) {
+        try {
+            const category =
+                await this.categoryService.getCategoryById(req.params.id);
+
+            return res.status(200).json({
+                success: true,
+                data: category
+            });
+        } catch (error) {
+            next(error);
+        }
+    }
+
+    // Update category.
+    async update(req, res, next) {
+        try {
+            const category =
+                await this.categoryService.updateCategory(
+                    req.params.id,
+                    req.body
+                );
+
+            return res.status(200).json({
+                success: true,
+                message: "Category updated successfully.",
+                data: category
+            });
+        } catch (error) {
+            next(error);
+        }
+    }
+
+    // Delete category.
+    async remove(req, res, next) {
+        try {
+            await this.categoryService.deleteCategory(req.params.id);
+
+            return res.status(200).json({
+                success: true,
+                message: "Category deleted successfully."
+            });
+        } catch (error) {
+            next(error);
+        }
+    }
+}
+
+module.exports = CategoryController;
+
+4.7 Category Zod Validator
+Create:
+
+src/validators/category.validator.js
+
+const { z } = require("zod");
+
+// Validate category creation.
+const createCategorySchema = z.object({
+    name: z.string()
+        .trim()
+        .min(2, "Category name must contain at least 2 characters.")
+        .max(50, "Category name cannot exceed 50 characters."),
+
+    description: z.string()
+        .trim()
+        .max(200, "Description cannot exceed 200 characters.")
+        .optional()
+        .default("")
+}).strict();
+
+// Validate category updates.
+const updateCategorySchema = z.object({
+    name: z.string()
+        .trim()
+        .min(2)
+        .max(50)
+        .optional(),
+
+    description: z.string()
+        .trim()
+        .max(200)
+        .optional()
+}).strict().refine(
+    data => Object.keys(data).length > 0,
+    {
+        message: "At least one field is required."
+    }
+);
+
+// Validate MongoDB ObjectId parameters.
+const categoryIdSchema = z.object({
+    id: z.string().regex(
+        /^[0-9a-fA-F]{24}$/,
+        "Invalid category ID."
+    )
+});
+
+// Reusable Zod middleware.
+const validate = schema => (req, res, next) => {
+    const result = schema.safeParse(req.body);
+
+    if (!result.success) {
+        return res.status(400).json({
+            success: false,
+            message: "Validation failed.",
+            errors: result.error.flatten().fieldErrors
+        });
+    }
+
+    req.body = result.data;
+    next();
+};
+
+// Validate route parameters.
+const validateParams = schema => (req, res, next) => {
+    const result = schema.safeParse(req.params);
+
+    if (!result.success) {
+        return res.status(400).json({
+            success: false,
+            message: "Validation failed.",
+            errors: result.error.flatten().fieldErrors
+        });
+    }
+
+    req.params = result.data;
+    next();
+};
+
+module.exports = {
+    createCategorySchema,
+    updateCategorySchema,
+    categoryIdSchema,
+    validate,
+    validateParams
+};
+
+4.8 Update Event Zod Validator
+Modify:
+
+src/validators/event.validator.js
+
+The important point is that category is now a string name, not an enum.
+
+const { z } = require("zod");
+
+// Category name is resolved from MongoDB by the service.
+// Do not maintain a hard-coded category enum here.
+const categoryName = z.string()
+    .trim()
+    .min(2, "Category name is required.")
+    .max(50);
+
+const createEventSchema = z.object({
+    eventCode: z.string().trim().min(3).max(30),
+
+    name: z.string().trim().min(1).max(120),
+
+    venue: z.string().trim().min(1).max(150),
+
+    category: categoryName,
+
+    dateTime: z.string().datetime(),
+
+    ticketPrice: z.coerce.number().finite().min(0),
+
+    totalSeats: z.coerce.number().int().min(1)
+}).strict();
+
+const updateEventSchema = z.object({
+    eventCode: z.string().trim().min(3).max(30).optional(),
+
+    name: z.string().trim().min(1).max(120).optional(),
+
+    venue: z.string().trim().min(1).max(150).optional(),
+
+    category: categoryName.optional(),
+
+    dateTime: z.string().datetime().optional(),
+
+    ticketPrice: z.coerce.number().finite().min(0).optional()
+}).strict().refine(
+    data => Object.keys(data).length > 0,
+    {
+        message: "At least one field is required."
+    }
+);
+
+// Reusable Zod validation middleware.
+const validate = schema => (req, res, next) => {
+    const result = schema.safeParse(req.body);
+
+    if (!result.success) {
+        return res.status(400).json({
+            success: false,
+            message: "Validation failed.",
+            errors: result.error.flatten().fieldErrors
+        });
+    }
+
+    req.body = result.data;
+    next();
+};
+
+module.exports = {
+    createEventSchema,
+    updateEventSchema,
+    validate
+};
+
+4.9 Update Event Service
+Modify:
+
+src/services/event.service.js
+
+This is one of the most important changes.
+
+The service will now:
+- Resolve category names into MongoDB documents.
+- Store category ObjectIds.
+- Resolve category names during event updates.
+- Filter events using category ObjectIds.
+- Preserve your existing event booking-related fields and filtering behaviour.
+
+const ApiError = require("../utils/ApiError");
+
+// Event service contains event business rules.
+// Repositories are injected instead of importing database models.
+class EventService {
+    constructor({
+        eventRepository,
+        categoryRepository,
+        clock = () => new Date()
+    }) {
+        this.eventRepository = eventRepository;
+        this.categoryRepository = categoryRepository;
+        this.clock = clock;
+    }
+
+    // Convert category name into an existing Category document.
+    async resolveCategory(categoryName) {
+        const category = await this.categoryRepository.findByName(
+            categoryName.trim().toLowerCase()
+        );
+
+        if (!category) {
+            throw new ApiError(
+                404,
+                `Category '${categoryName}' does not exist.`
+            );
+        }
+
+        return category._id;
+    }
+
+    // Create a new event.
+    async createEvent(input) {
+        const eventCode = input.eventCode.trim().toUpperCase();
+
+        if (new Date(input.dateTime) <= this.clock()) {
+            throw new ApiError(
+                400,
+                "Event date and time must be in the future."
+            );
+        }
+
+        if (!Number.isInteger(input.totalSeats) || input.totalSeats < 1) {
+            throw new ApiError(
+                400,
+                "Total seats must be a positive whole number."
+            );
+        }
+
+        if (input.ticketPrice < 0) {
+            throw new ApiError(
+                400,
+                "Ticket price cannot be negative."
+            );
+        }
+
+        // Prevent duplicate event codes.
+        if (await this.eventRepository.findByEventCode(eventCode)) {
+            throw new ApiError(409, "Event code already exists.");
+        }
+
+        // Resolve category name to MongoDB ObjectId.
+        const categoryId = await this.resolveCategory(input.category);
+
+        // Ignore client-supplied availableSeats and isActive.
+        return this.eventRepository.create({
+            eventCode,
+            name: input.name.trim(),
+            venue: input.venue.trim(),
+            category: categoryId,
+            dateTime: new Date(input.dateTime),
+            ticketPrice: input.ticketPrice,
+            totalSeats: input.totalSeats,
+            availableSeats: input.totalSeats,
+            isActive: true
+        });
+    }
+
+    // Update an existing event.
+    async updateEvent(id, input) {
+        const existing = await this.eventRepository.findById(id);
+
+        if (!existing) {
+            throw new ApiError(404, "Event not found.");
+        }
+
+        const updates = { ...input };
+
+        // Clients cannot modify these protected fields.
+        delete updates.availableSeats;
+        delete updates.totalSeats;
+        delete updates.isActive;
+
+        if (updates.eventCode) {
+            updates.eventCode = updates.eventCode.trim().toUpperCase();
+
+            if (
+                await this.eventRepository.findByEventCode(
+                    updates.eventCode,
+                    id
+                )
+            ) {
+                throw new ApiError(409, "Event code already exists.");
+            }
+        }
+
+        if (updates.name) {
+            updates.name = updates.name.trim();
+        }
+
+        if (updates.venue) {
+            updates.venue = updates.venue.trim();
+        }
+
+        // Resolve category name when category is updated.
+        if (updates.category !== undefined) {
+            updates.category = await this.resolveCategory(
+                updates.category
+            );
+        }
+
+        if (updates.dateTime) {
+            if (new Date(updates.dateTime) <= this.clock()) {
+                throw new ApiError(
+                    400,
+                    "Event date and time must be in the future."
+                );
+            }
+
+            updates.dateTime = new Date(updates.dateTime);
+        }
+
+        if (
+            updates.ticketPrice !== undefined &&
+            updates.ticketPrice < 0
+        ) {
+            throw new ApiError(
+                400,
+                "Ticket price cannot be negative."
+            );
+        }
+
+        return this.eventRepository.updateById(id, updates);
+    }
+
+    // Delete an event.
+    async deleteEvent(id) {
+        const deleted = await this.eventRepository.deleteById(id);
+
+        if (!deleted) {
+            throw new ApiError(404, "Event not found.");
+        }
+
+        return deleted;
+    }
+
+    // Return upcoming events with optional filters and pagination.
+    async getUpcomingEvents(query = {}) {
+        const now = this.clock();
+
+        const filters = {
+            isActive: true,
+            dateTime: { $gt: now }
+        };
+
+        if (query.name) {
+            filters.name = {
+                $regex: this.escapeRegex(query.name.trim()),
+                $options: "i"
+            };
+        }
+
+        // Convert category name into an ObjectId for filtering.
+        if (query.category) {
+            filters.category = await this.resolveCategory(
+                query.category
+            );
+        }
+
+        if (query.venue) {
+            filters.venue = {
+                $regex: this.escapeRegex(query.venue.trim()),
+                $options: "i"
+            };
+        }
+
+        // Apply date filters.
+        if (query.startDate || query.endDate) {
+            filters.dateTime = { ...filters.dateTime };
+
+            if (query.startDate) {
+                const start = new Date(query.startDate);
+
+                if (Number.isNaN(start.getTime())) {
+                    throw new ApiError(400, "Invalid startDate.");
+                }
+
+                filters.dateTime.$gte = start > now ? start : now;
+            }
+
+            if (query.endDate) {
+                const end = new Date(query.endDate);
+
+                if (Number.isNaN(end.getTime())) {
+                    throw new ApiError(400, "Invalid endDate.");
+                }
+
+                end.setHours(23, 59, 59, 999);
+                filters.dateTime.$lte = end;
+            }
+
+            if (
+                filters.dateTime.$gte &&
+                filters.dateTime.$lte &&
+                filters.dateTime.$gte > filters.dateTime.$lte
+            ) {
+                throw new ApiError(
+                    400,
+                    "startDate must be before endDate."
+                );
+            }
+        }
+
+        // Apply ticket price filters.
+        if (
+            query.minPrice !== undefined ||
+            query.maxPrice !== undefined
+        ) {
+            const price = {};
+
+            if (query.minPrice !== undefined) {
+                price.$gte = Number(query.minPrice);
+            }
+
+            if (query.maxPrice !== undefined) {
+                price.$lte = Number(query.maxPrice);
+            }
+
+            if (
+                Object.values(price).some(Number.isNaN) ||
+                (price.$gte !== undefined && price.$gte < 0) ||
+                (price.$lte !== undefined && price.$lte < 0) ||
+                (
+                    price.$gte !== undefined &&
+                    price.$lte !== undefined &&
+                    price.$gte > price.$lte
+                )
+            ) {
+                throw new ApiError(400, "Invalid price range.");
+            }
+
+            filters.ticketPrice = price;
+        }
+
+        // Pagination.
+        const page = Math.max(
+            1,
+            Number.parseInt(query.page, 10) || 1
+        );
+
+        const limit = Math.min(
+            100,
+            Math.max(1, Number.parseInt(query.limit, 10) || 10)
+        );
+
+        const [events, total] = await Promise.all([
+            this.eventRepository.findUpcoming(
+                filters,
+                { page, limit }
+            ),
+            this.eventRepository.countUpcoming(filters)
+        ]);
+
+        return {
+            events,
+            pagination: {
+                page,
+                limit,
+                total,
+                pages: Math.ceil(total / limit)
+            }
+        };
+    }
+
+    // Escape regex special characters in user search input.
+    escapeRegex(value) {
+        return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    }
+}
+
+module.exports = EventService;
+
+4.10 Category Routes
+Create:
+
+src/routes/category.routes.js
+
+const express = require("express");
+
+const Category = require("../models/category.model");
+const Event = require("../models/event.model");
+
+const CategoryRepository =
+    require("../repositories/category.repository");
+
+const EventRepository =
+    require("../repositories/event.repository");
+
+const CategoryService =
+    require("../services/category.service");
+
+const CategoryController =
+    require("../controllers/category.controller");
+
+// Use your existing JWT authentication middleware.
+const authenticate = require("../middlewares/auth.middleware");
+const authorizeAdmin = require("../middlewares/authorizeAdmin");
+
+const {
+    createCategorySchema,
+    updateCategorySchema,
+    categoryIdSchema,
+    validate,
+    validateParams
+} = require("../validators/category.validator");
+
+// Composition root: create and inject dependencies.
+const router = express.Router();
+
+const categoryRepository = new CategoryRepository(Category);
+const eventRepository = new EventRepository(Event);
+
+const categoryService = new CategoryService({
+    categoryRepository,
+    eventRepository
+});
+
+const categoryController = new CategoryController({
+    categoryService
+});
+
+// All category management operations require an admin.
+router.use(authenticate, authorizeAdmin);
+
+// Get all categories.
+router.get("/", categoryController.list);
+
+// Get category by ID.
+router.get(
+    "/:id",
+    validateParams(categoryIdSchema),
+    categoryController.getById
+);
+
+// Create category.
+router.post(
+    "/",
+    validate(createCategorySchema),
+    categoryController.create
+);
+
+// Update category.
+router.put(
+    "/:id",
+    validateParams(categoryIdSchema),
+    validate(updateCategorySchema),
+    categoryController.update
+);
+
+// Delete category.
+router.delete(
+    "/:id",
+    validateParams(categoryIdSchema),
+    categoryController.remove
+);
+
+module.exports = router;
+
+4.11 Update Event Routes
+Modify:
+
+src/routes/event.routes.js
+
+This is important because EventService now requires two injected repositories.
+
+const express = require("express");
+
+const Event = require("../models/event.model");
+const Category = require("../models/category.model");
+
+const EventRepository =
+    require("../repositories/event.repository");
+
+const CategoryRepository =
+    require("../repositories/category.repository");
+
+const EventService =
+    require("../services/event.service");
+
+const EventController =
+    require("../controllers/event.controller");
+
+const authenticate =
+    require("../middlewares/auth.middleware");
+
+const authorizeAdmin =
+    require("../middlewares/authorizeAdmin");
+
+const {
+    createEventSchema,
+    updateEventSchema,
+    validate
+} = require("../validators/event.validator");
+
+// Composition root.
+const router = express.Router();
+
+// Create repositories.
+const eventRepository = new EventRepository(Event);
+const categoryRepository = new CategoryRepository(Category);
+
+// Inject both repositories into EventService.
+const eventService = new EventService({
+    eventRepository,
+    categoryRepository
+});
+
+// Inject service into controller.
+const eventController = new EventController({
+    eventService
+});
+
+// Existing event routes.
+router.get("/", authenticate, eventController.list);
+
+router.get("/search", authenticate, eventController.list);
+
+router.post(
+    "/",
+    authenticate,
+    authorizeAdmin,
+    validate(createEventSchema),
+    eventController.create
+);
+
+router.put(
+    "/:id",
+    authenticate,
+    authorizeAdmin,
+    validate(updateEventSchema),
+    eventController.update
+);
+
+router.delete(
+    "/:id",
+    authenticate,
+    authorizeAdmin,
+    eventController.remove
+);
+
+module.exports = router;
+
+Note: Your earlier route file referenced ../middlewares/authenticate, whereas the middleware file in your project is auth.middleware.js. The updated routes consistently use the latter.
+4.12 Update Express App
+Modify:
+
+src/app.js
+
+Add the category routes.
+
+const express = require("express");
+const cors = require("cors");
+
+const authRoutes = require("./routes/auth.routes");
+const eventRoutes = require("./routes/event.routes");
+const categoryRoutes = require("./routes/category.routes");
+
+const errorHandler =
+    require("./middlewares/error.middleware");
+
+const app = express();
+
+// Enable CORS for React frontend.
+app.use(
+    cors({
+        origin: process.env.FRONTEND_URL || "http://localhost:5173"
+    })
+);
+
+// Parse JSON request bodies.
+app.use(express.json());
+
+// Authentication routes.
+app.use("/api/auth", authRoutes);
+
+// Event routes.
+app.use("/api/events", eventRoutes);
+
+// Category management routes.
+app.use("/api/categories", categoryRoutes);
+
+// Health check.
+app.get("/", (req, res) => {
+    res.status(200).json({
+        success: true,
+        message: "Event Ticket Booking API is running"
+    });
+});
+
+// Handle unknown routes.
+app.use((req, res) => {
+    res.status(404).json({
+        success: false,
+        message: "Route not found"
+    });
+});
+
+// Global error handler.
+app.use(errorHandler);
+
+module.exports = app;
+
+5. Migration Script – Existing Events
+This is particularly important.
+
+Your existing events have category values like:
+{
+    "category": "concert"
+}
+After migration, they must contain a Category ObjectId.
+
+We will:
+1. Create the four initial category documents if they do not exist.
+2. Read existing events.
+3. Find their matching category documents.
+4. Replace the old string category with the category ObjectId.
+5. Skip events that have already been migrated.
+6. Report unknown category values instead of silently assigning the wrong category.
+Create:
+
+src/scripts/migrate-event-categories.js
+
+require("dotenv").config();
+
+const mongoose = require("mongoose");
+
+const Category =
+    require("../models/category.model");
+
+const Event =
+    require("../models/event.model");
+
+// Initial categories from the old event enum.
+const initialCategories = [
+    {
+        name: "concert",
+        description: "Live music events"
+    },
+    {
+        name: "conference",
+        description: "Professional and business conferences"
+    },
+    {
+        name: "sports",
+        description: "Sports events and competitions"
+    },
+    {
+        name: "theatre",
+        description: "Theatre and stage performances"
+    }
+];
+
+const migrateEventCategories = async () => {
+    try {
+        // Connect to MongoDB.
+        await mongoose.connect(process.env.MONGO_URI);
+
+        console.log("Connected to MongoDB.");
+
+        // Create initial categories without duplicating existing ones.
+        for (const category of initialCategories) {
+            await Category.updateOne(
+                { name: category.name },
+                {
+                    $setOnInsert: category
+                },
+                { upsert: true }
+            );
+        }
+
+        console.log("Initial categories created or verified.");
+
+        const categories = await Category.find();
+
+        // Create a lookup map: category name -> ObjectId.
+        const categoryMap = new Map(
+            categories.map(category => [
+                category.name.toLowerCase(),
+                category._id
+            ])
+        );
+
+        const events = await Event.find().lean();
+
+        let migrated = 0;
+        let skipped = 0;
+        const unknownCategories = [];
+
+        for (const event of events) {
+            // Skip already migrated ObjectId references.
+            if (event.category instanceof mongoose.Types.ObjectId) {
+                skipped++;
+                continue;
+            }
+
+            const categoryName = String(event.category)
+                .trim()
+                .toLowerCase();
+
+            const categoryId = categoryMap.get(categoryName);
+
+            if (!categoryId) {
+                unknownCategories.push({
+                    eventId: event._id,
+                    category: event.category
+                });
+
+                continue;
+            }
+
+            // Update only the category field.
+            await Event.collection.updateOne(
+                {
+                    _id: event._id
+                },
+                {
+                    $set: {
+                        category: categoryId
+                    }
+                }
+            );
+
+            migrated++;
+        }
+
+        console.log("Migration completed.");
+
+        console.log({
+            totalEvents: events.length,
+            migrated,
+            skipped,
+            unknownCategories
+        });
+
+        // Never silently ignore unknown values.
+        if (unknownCategories.length > 0) {
+            throw new Error(
+                "Some events have unknown categories. Fix them and rerun migration."
+            );
+        }
+
+    } catch (error) {
+        console.error("Migration failed:", error.message);
+        process.exitCode = 1;
+
+    } finally {
+        await mongoose.disconnect();
+    }
+};
+
+migrateEventCategories();
+
+Add this script to your package.json:
+{
+    "scripts": {
+        "migrate:categories": "node src/scripts/migrate-event-categories.js"
+    }
+}
+Run:
+npm run migrate:categories
+Migration is idempotent
+You can run it again without creating duplicate categories or converting already-migrated events again.
+
+Important deployment order: Back up your database first. Run the migration before deploying the new ObjectId-based Event model and application code. If you have a mixed-version deployment, old application instances must not continue writing category strings during migration.
+6. Update Error Middleware
+Your existing ApiError already supports statusCode. Make sure your application has only one global error handler and that it respects this property.
+
+Modify:
+
+src/middlewares/error.middleware.js
+
+const errorHandler = (error, req, res, next) => {
+    if (res.headersSent) {
+        return next(error);
+    }
+
+    // Handle duplicate MongoDB fields.
+    if (error.code === 11000) {
+        const field = Object.keys(error.keyPattern || {})[0];
+
+        return res.status(409).json({
+            success: false,
+            message: `${field || "Field"} already exists.`
+        });
+    }
+
+    // Handle Mongoose validation and ObjectId errors.
+    if (
+        error.name === "ValidationError" ||
+        error.name === "CastError"
+    ) {
+        return res.status(400).json({
+            success: false,
+            message: error.message
+        });
+    }
+
+    // Handle application errors generated by ApiError.
+    const statusCode = error.statusCode || 500;
+
+    return res.status(statusCode).json({
+        success: false,
+        message: statusCode === 500
+            ? "Internal server error."
+            : error.message
+    });
+};
+
+module.exports = errorHandler;
+
+This allows CategoryService to return:
+- 400 – Invalid input
+- 404 – Category not found
+- 409 – Duplicate category or category currently in use
+- 500 – Unexpected server error
+7. Update Existing EventService Tests
+You already have an EventService unit-test file with mocked repositories.
+
+Do not delete your existing event tests.
+
+Update its beforeEach() setup to inject the new dependency:
+categoryRepository = {
+    findByName: jest.fn().mockResolvedValue({
+        _id: "cat-123",
+        name: "concert"
+    })
+};
+
+service = new EventService({
+    eventRepository: repository,
+    categoryRepository,
+    clock: () => new Date("2029-01-01T00:00:00.000Z")
+});
+Your existing event creation test should now expect:
+expect(repository.create).toHaveBeenCalledWith(
+    expect.objectContaining({
+        category: "cat-123"
+    })
+);
+Also retain your existing tests for:
+- Duplicate event code
+- Past event date
+- Invalid ticket price
+- Invalid seat count
+- Event not found
+- Event update
+- Event deletion
+- Event pagination
+- Event filtering
+The important difference is that the category dependency must now be mocked.
+7.1 Additional Zod unit tests
+Create:
+
+tests/unit/category.validator.test.js
+
+const {
+    createCategorySchema,
+    updateCategorySchema
+} = require("../../src/validators/category.validator");
+
+describe("Category Zod Validation", () => {
+
+    test("should accept valid category", () => {
+        const result = createCategorySchema.safeParse({
+            name: "concert",
+            description: "Music events"
+        });
+
+        expect(result.success).toBe(true);
+    });
+
+    test("should reject empty category name", () => {
+        const result = createCategorySchema.safeParse({
+            name: ""
+        });
+
+        expect(result.success).toBe(false);
+    });
+
+    test("should reject extra fields", () => {
+        const result = createCategorySchema.safeParse({
+            name: "concert",
+            isAdmin: true
+        });
+
+        expect(result.success).toBe(false);
+    });
+
+    test("should reject empty update request", () => {
+        const result = updateCategorySchema.safeParse({});
+
+        expect(result.success).toBe(false);
+    });
+
+    test("should accept description update", () => {
+        const result = updateCategorySchema.safeParse({
+            description: "Updated description"
+        });
+
+        expect(result.success).toBe(true);
+    });
+});
+
+8. REFAC­TOR – SOLID Principles
+Now let's understand how this implementation follows SOLID.
+S – Single Responsibility Principle
+Every class has one responsibility.
+Class	Responsibility
+Category Model	Define category database structure
+Category Repository	Execute category database queries
+Category Service	Apply category business rules
+Category Controller	Handle HTTP requests and responses
+Category Routes	Define API endpoints
+Category Validator	Validate incoming requests
+For example, CategoryService does not directly execute:
+Category.findById(id);
+Instead, it uses:
+this.categoryRepository.findById(id);
+That keeps business logic separate from database logic.
+O – Open/Closed Principle
+Software should be open for extension but closed for modification.
+
+Previously:
+enum: ["concert", "conference", "sports", "theatre"]
+Adding a new category required changing the Event model and Zod enum.
+
+Now an admin can create:
+{
+    "name": "comedy",
+    "description": "Comedy shows"
+}
+No changes to EventService, Event model or Zod enum are required.
+L – Liskov Substitution Principle
+Objects should be replaceable with compatible implementations without breaking the application.
+
+For example, EventService only needs a repository with methods such as:
+findByEventCode()
+create()
+findById()
+updateById()
+You can replace the real MongoDB repository with a mock repository in Jest, provided it follows the same behaviour.
+I – Interface Segregation Principle
+Classes should not depend on methods they don't need.
+
+For example:
+- EventService uses event and category lookup methods.
+- CategoryService uses category management and event-count methods.
+- CategoryController depends only on CategoryService.
+We avoid giving every class access to every database operation.
+
+JavaScript does not enforce interfaces like TypeScript, but we can still follow this principle through small, focused dependency contracts.
+D – Dependency Inversion Principle
+High-level business logic should not directly depend on low-level database implementations.
+
+Bad approach:
+const Category = require("../models/category.model");
+
+class CategoryService {
+    async createCategory(data) {
+        return Category.create(data);
+    }
+}
+Better approach:
+class CategoryService {
+    constructor({ categoryRepository, eventRepository }) {
+        this.categoryRepository = categoryRepository;
+        this.eventRepository = eventRepository;
+    }
+}
+Dependencies are provided from outside.
+
+This is dependency injection.
+Dependency injection flow
+Routes / Composition Root
+
+Creates concrete dependencies
+CategoryController
+
+Receives CategoryService
+CategoryService
+
+Receives repository dependencies
+CategoryRepository + EventRepository
+
+Communicate with MongoDB models
+9. Run the Tests
+Run the unit tests first:
+npx jest --runInBand tests/unit
+Then run all tests:
+npx jest --runInBand
+Your existing project has an established Jest setup with MongoMemoryServer and integration tests, so preserve that setup rather than creating a second testing configuration. Pasted text (2)(1).txt
+
+
+Expected test coverage:
+Test	Expected result
+Create category	PASS
+Duplicate category	PASS
+Delete category in use	PASS
+Delete unused category	PASS
+Resolve category name	PASS
+Invalid category name	PASS
+Update event category	PASS
+Zod validation	PASS
+These are expected results, not tests I have executed against your local project.
+10. Test Everything in Postman
+Use your existing adminToken JWT variable.
+Step 1: Create a category
+POST
+ http://localhost:5000/api/categories
+
+Authorization: Bearer Token → {{adminToken}}
+
+Body → raw → JSON:
+{
+    "name": "concert",
+    "description": "Live music events"
+}
+Expected: 201 Created.
+Step 2: Get all categories
+GET
+ http://localhost:5000/api/categories
+
+Expected response:
+{
+    "success": true,
+    "count": 1,
+    "data": [
+        {
+            "_id": "675abc123456789012345678",
+            "name": "concert",
+            "description": "Live music events"
+        }
+    ]
+}
+Step 3: Create an event
+POST
+ http://localhost:5000/api/events
+
+Body:
+{
+    "eventCode": "EVT101",
+    "name": "Music Night",
+    "venue": "Ahmedabad",
+    "category": "concert",
+    "dateTime": "2030-05-20T10:00:00.000Z",
+    "ticketPrice": 500,
+    "totalSeats": 100
+}
+Notice:
+- Postman sends "concert".
+- EventService finds the Category document.
+- EventRepository stores its ObjectId.
+Expected response contains a populated category:
+{
+    "success": true,
+    "message": "Event created.",
+    "data": {
+        "eventCode": "EVT101",
+        "name": "Music Night",
+        "category": {
+            "_id": "675abc123456789012345678",
+            "name": "concert",
+            "description": "Live music events"
+        },
+        "totalSeats": 100,
+        "availableSeats": 100
+    }
+}
+Step 4: Try creating an event with an invalid category
+{
+    "eventCode": "EVT102",
+    "name": "Comedy Night",
+    "venue": "Ahmedabad",
+    "category": "comedy",
+    "dateTime": "2030-05-20T10:00:00.000Z",
+    "ticketPrice": 500,
+    "totalSeats": 100
+}
+Expected: 404 Not Found.
+Step 5: Try deleting a category that is being used
+DELETE
+ http://localhost:5000/api/categories/675abc123456789012345678
+
+Expected:
+{
+    "success": false,
+    "message": "Cannot delete category because events are using it."
+}
+HTTP status: 409 Conflict.
+Step 6: Update category
+PUT
+ http://localhost:5000/api/categories/675abc123456789012345678
+{
+    "name": "live-concert",
+    "description": "Live music and performances"
+}
+The existing events still reference the same Category ObjectId. Their populated category name will reflect the update.
+Step 7: Delete an unused category
+Create a category that no event uses, then delete it.
+
+Expected: 200 OK.
+11. Final Project Structure
+After implementing everything, your relevant backend structure will look like this:
+backend/
+│
+├── src/
+│   │
+│   ├── config/
+│   │   └── database.js
+│   │
+│   ├── models/
+│   │   ├── user.model.js
+│   │   ├── event.model.js          (UPDATED)
+│   │   └── category.model.js       (NEW)
+│   │
+│   ├── repositories/
+│   │   ├── user.repository.js
+│   │   ├── event.repository.js     (UPDATED)
+│   │   └── category.repository.js  (NEW)
+│   │
+│   ├── services/
+│   │   ├── auth.service.js
+│   │   ├── event.service.js        (UPDATED)
+│   │   └── category.service.js     (NEW)
+│   │
+│   ├── controllers/
+│   │   ├── auth.controller.js
+│   │   ├── event.controller.js
+│   │   └── category.controller.js  (NEW)
+│   │
+│   ├── routes/
+│   │   ├── auth.routes.js
+│   │   ├── event.routes.js         (UPDATED)
+│   │   └── category.routes.js      (NEW)
+│   │
+│   ├── validators/
+│   │   ├── auth.validator.js
+│   │   ├── event.validator.js      (UPDATED)
+│   │   └── category.validator.js   (NEW)
+│   │
+│   ├── middlewares/
+│   │   ├── auth.middleware.js
+│   │   ├── authorizeAdmin.js
+│   │   └── error.middleware.js    (UPDATED)
+│   │
+│   ├── scripts/
+│   │   └── migrate-event-categories.js (NEW)
+│   │
+│   ├── utils/
+│   │   └── ApiError.js
+│   │
+│   ├── app.js                     (UPDATED)
+│   └── server.js
+│
+├── tests/
+│   ├── unit/
+│   │   ├── event.service.test.js
+│   │   ├── category.service.test.js
+│   │   └── category.validator.test.js
+│   │
+│   └── integration/
+│       ├── event.integration.test.js
+│       └── booking.integration.test.js
+│
+└── package.json
+12. Important production considerations
+Before deploying, keep these additional points in mind:
+1. Category deletion concurrency: The service checks event usage before deleting. For strict protection against simultaneous category deletion and event creation across multiple servers, coordinate both operations using a MongoDB transaction and a shared category-document write protocol.
+2. Migration: Back up MongoDB before running the migration. Do not deploy old and new application versions writing incompatible category formats simultaneously.
+3. Database integrity: MongoDB does not automatically enforce foreign keys. The application must ensure category references remain valid.
+4. Testing: Add integration tests for category CRUD, admin authorization, populated event responses and deletion protection, in addition to the unit tests.
+5. Existing booking functionality: Do not modify your booking service or booking model just for this change. Their existing event references can remain unchanged.
+Final understanding
+The most important architectural improvement is this:
+
+Earlier: Category was a fixed value inside the Event model.
+
+Now: Category is an independent database entity, managed through its own repository, service, controller and routes.
+
+This makes your project more extensible and demonstrates practical SOLID principles, dependency injection and test-driven development.
+
+My recommendation is to implement and test the CategoryService first, then integrate it into EventService. This keeps the changes manageable and makes debugging easier.
+
+
+Ai Prompts:give me integration test of this
+Ai response: Create this file:
+
+`tests/integration/category.integration.test.js`
+
+This integration test uses **Supertest + Jest + MongoMemoryServer** and tests actual API requests against MongoDB.
+
+```
+
+const request = require("supertest");
+const mongoose = require("mongoose");
+const { MongoMemoryServer } = require("mongodb-memory-server");
+
+const app = require("../../src/app");
+const User = require("../../src/models/user.model");
+const Event = require("../../src/models/event.model");
+const Category = require("../../src/models/category.model");
+
+const jwt = require("jsonwebtoken");
+
+describe("Category Integration Tests", () => {
+    let mongoServer;
+    let adminToken;
+    let categoryId;
+
+    beforeAll(async () => {
+        mongoServer = await MongoMemoryServer.create();
+
+        await mongoose.connect(mongoServer.getUri());
+
+        // Create admin JWT for protected routes.
+        adminToken = jwt.sign(
+            {
+                id: new mongoose.Types.ObjectId().toString(),
+                role: "admin"
+            },
+            process.env.JWT_SECRET || "test-secret"
+        );
+    });
+
+    beforeEach(async () => {
+        await Promise.all([
+            User.deleteMany({}),
+            Event.deleteMany({}),
+            Category.deleteMany({})
+        ]);
+    });
+
+    afterAll(async () => {
+        await mongoose.disconnect();
+        await mongoServer.stop();
+    });
+
+    // 1. Create category.
+    test("should create a category", async () => {
+        const response = await request(app)
+            .post("/api/categories")
+            .set("Authorization", `Bearer ${adminToken}`)
+            .send({
+                name: "concert",
+                description: "Live music events"
+            });
+
+        expect(response.statusCode).toBe(201);
+        expect(response.body.success).toBe(true);
+        expect(response.body.data.name).toBe("concert");
+
+        categoryId = response.body.data._id;
+    });
+
+    // 2. Reject duplicate category.
+    test("should reject duplicate category", async () => {
+        await Category.create({
+            name: "concert",
+            description: "Live music"
+        });
+
+        const response = await request(app)
+            .post("/api/categories")
+            .set("Authorization", `Bearer ${adminToken}`)
+            .send({
+                name: "concert",
+                description: "Another music event"
+            });
+
+        expect(response.statusCode).toBe(409);
+        expect(response.body.success).toBe(false);
+    });
+
+    // 3. Get all categories.
+    test("should get all categories", async () => {
+        await Category.create([
+            { name: "concert" },
+            { name: "sports" }
+        ]);
+
+        const response = await request(app)
+            .get("/api/categories")
+            .set("Authorization", `Bearer ${adminToken}`);
+
+        expect(response.statusCode).toBe(200);
+        expect(response.body.count).toBe(2);
+        expect(response.body.data).toHaveLength(2);
+    });
+
+    // 4. Get category by ID.
+    test("should get category by ID", async () => {
+        const category = await Category.create({
+            name: "concert"
+        });
+
+        const response = await request(app)
+            .get(`/api/categories/${category._id}`)
+            .set("Authorization", `Bearer ${adminToken}`);
+
+        expect(response.statusCode).toBe(200);
+        expect(response.body.data.name).toBe("concert");
+    });
+
+    // 5. Return 404 for nonexistent category.
+    test("should return 404 for nonexistent category", async () => {
+        const category = new mongoose.Types.ObjectId();
+
+        const response = await request(app)
+            .get(`/api/categories/${category}`)
+            .set("Authorization", `Bearer ${adminToken}`);
+
+        expect(response.statusCode).toBe(404);
+    });
+
+    // 6. Reject invalid category ID.
+    test("should reject invalid category ID", async () => {
+        const response = await request(app)
+            .get("/api/categories/invalid-id")
+            .set("Authorization", `Bearer ${adminToken}`);
+
+        expect(response.statusCode).toBe(400);
+    });
+
+    // 7. Update category.
+    test("should update category", async () => {
+        const category = await Category.create({
+            name: "concert"
+        });
+
+        const response = await request(app)
+            .put(`/api/categories/${category._id}`)
+            .set("Authorization", `Bearer ${adminToken}`)
+            .send({
+                name: "live-concert",
+                description: "Updated description"
+            });
+
+        expect(response.statusCode).toBe(200);
+        expect(response.body.data.name).toBe("live-concert");
+    });
+
+    // 8. Reject duplicate category during update.
+    test("should reject duplicate category during update", async () => {
+        await Category.create([
+            { name: "concert" },
+            { name: "sports" }
+        ]);
+
+        const sports = await Category.findOne({
+            name: "sports"
+        });
+
+        const response = await request(app)
+            .put(`/api/categories/${sports._id}`)
+            .set("Authorization", `Bearer ${adminToken}`)
+            .send({
+                name: "concert"
+            });
+
+        expect(response.statusCode).toBe(409);
+    });
+
+    // 9. Reject empty update.
+    test("should reject empty category update", async () => {
+        const category = await Category.create({
+            name: "concert"
+        });
+
+        const response = await request(app)
+            .put(`/api/categories/${category._id}`)
+            .set("Authorization", `Bearer ${adminToken}`)
+            .send({});
+
+        expect(response.statusCode).toBe(400);
+    });
+
+    // 10. Delete unused category.
+    test("should delete unused category", async () => {
+        const category = await Category.create({
+            name: "concert"
+        });
+
+        const response = await request(app)
+            .delete(`/api/categories/${category._id}`)
+            .set("Authorization", `Bearer ${adminToken}`);
+
+        expect(response.statusCode).toBe(200);
+
+        const deleted = await Category.findById(category._id);
+
+        expect(deleted).toBeNull();
+    });
+
+    // 11. Prevent deleting category used by an event.
+    test("should prevent deleting category used by events", async () => {
+        const category = await Category.create({
+            name: "concert"
+        });
+
+        await Event.create({
+            eventCode: "EVT101",
+            name: "Music Night",
+            venue: "Ahmedabad",
+            category: category._id,
+            dateTime: new Date("2030-05-20T10:00:00.000Z"),
+            ticketPrice: 500,
+            totalSeats: 100,
+            availableSeats: 100
+        });
+
+        const response = await request(app)
+            .delete(`/api/categories/${category._id}`)
+            .set("Authorization", `Bearer ${adminToken}`);
+
+        expect(response.statusCode).toBe(409);
+
+        const existing = await Category.findById(category._id);
+
+        expect(existing).not.toBeNull();
+    });
+
+    // 12. Require admin authentication.
+    test("should reject unauthenticated category request", async () => {
+        const response = await request(app)
+            .get("/api/categories");
+
+        expect(response.statusCode).toBe(401);
+    });
+
+    // 13. Reject invalid category data.
+    test("should reject invalid category data", async () => {
+        const response = await request(app)
+            .post("/api/categories")
+            .set("Authorization", `Bearer ${adminToken}`)
+            .send({
+                name: ""
+            });
+
+        expect(response.statusCode).toBe(400);
+    });
+
+    // 14. Verify category reference in event.
+    test("should store category ObjectId in event", async () => {
+        const category = await Category.create({
+            name: "concert"
+        });
+
+        const response = await request(app)
+            .post("/api/events")
+            .set("Authorization", `Bearer ${adminToken}`)
+            .send({
+                eventCode: "EVT102",
+                name: "Music Night",
+                venue: "Ahmedabad",
+                category: "concert",
+                dateTime: "2030-05-20T10:00:00.000Z",
+                ticketPrice: 500,
+                totalSeats: 100
+            });
+
+        expect(response.statusCode).toBe(201);
+
+        const event = await Event.findOne({
+            eventCode: "EVT102"
+        });
+
+        expect(event.category).toBeInstanceOf(
+            mongoose.Types.ObjectId
+        );
+
+        expect(event.category.toString()).toBe(
+            category._id.toString()
+        );
+    });
+
+    // 15. Reject nonexistent category during event creation.
+    test("should reject event with nonexistent category", async () => {
+        const response = await request(app)
+            .post("/api/events")
+            .set("Authorization", `Bearer ${adminToken}`)
+            .send({
+                eventCode: "EVT103",
+                name: "Comedy Night",
+                venue: "Ahmedabad",
+                category: "comedy",
+                dateTime: "2030-05-20T10:00:00.000Z",
+                ticketPrice: 500,
+                totalSeats: 100
+            });
+
+        expect(response.statusCode).toBe(404);
+    });
+
+    // 16. Verify populated category in event response.
+    test("should return populated category details", async () => {
+        const category = await Category.create({
+            name: "concert",
+            description: "Live music events"
+        });
+
+        await Event.create({
+            eventCode: "EVT104",
+            name: "Music Night",
+            venue: "Ahmedabad",
+            category: category._id,
+            dateTime: new Date("2030-05-20T10:00:00.000Z"),
+            ticketPrice: 500,
+            totalSeats: 100,
+            availableSeats: 100
+        });
+
+        const response = await request(app)
+            .get("/api/events")
+            .set("Authorization", `Bearer ${adminToken}`);
+
+        expect(response.statusCode).toBe(200);
+
+        expect(response.body.data.events[0].category.name)
+            .toBe("concert");
+    });
+});
+
+```
+
+## **Run integration tests**
+
+```
+npx jest --runInBand tests/integration/category.integration.test.js
+```
+
+## **Important adjustments for your existing project**
+
+1. **JWT:** Your authentication middleware must use the same JWT secret and token payload structure as your actual application. If it expects `userId` instead of `id`, adjust the token accordingly. If it fetches the user from MongoDB, create an actual admin user in `beforeAll` and sign that user's ID.
+2. **Response structure:** The final test assumes your event list returns `data.events`. Adjust that assertion if your existing EventController uses a different response structure.
+3. **MongoDB setup:** If your existing `tests/setup.js` already starts MongoMemoryServer and connects Mongoose, reuse that setup. Do not start another MongoDB instance in this test.
+4. **Booking tests:** Keep your existing booking integration tests unchanged.
+
+**Total: 16 integration test cases** covering category CRUD, validation, authorization, event-category relationship and deletion protection.

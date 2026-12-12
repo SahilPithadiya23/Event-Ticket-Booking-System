@@ -2,14 +2,11 @@
 const request = require("supertest");
 const mongoose = require("mongoose");
 
-
 // Mock only authentication so we can independently test Events module authorization.
-// The existing JWT authentication should have its own tests.
 jest.mock("../../src/middlewares/auth.middleware", () => {
     return (req, res, next) => {
         const role = req.headers["x-test-role"];
 
-        // Requests without a test role are treated as unauthenticated.
         if (!role) {
             return res.status(401).json({
                 success: false,
@@ -17,7 +14,6 @@ jest.mock("../../src/middlewares/auth.middleware", () => {
             });
         }
 
-        // Simulate the user object normally populated by JWT middleware.
         req.user = {
             id: "test-user-id",
             role
@@ -30,9 +26,9 @@ jest.mock("../../src/middlewares/auth.middleware", () => {
 // Import app only after defining the authentication mock.
 const app = require("../../src/app");
 const Event = require("../../src/models/event.model");
+const Category = require("../../src/models/category.model");
 
 describe("Event Integration Tests", () => {
-
 
     // Generate a future date for event creation.
     const getFutureDate = (days = 30) => {
@@ -71,16 +67,25 @@ describe("Event Integration Tests", () => {
             .send(validEvent(overrides));
     };
 
-   beforeAll(async () => {
-    // Ensure the unique eventCode index exists.
-    // MongoDB connection is already managed by tests/setup.js.
-    await Event.init();
-});
+    beforeAll(async () => {
+        // Ensure indexes exist.
+        await Event.init();
+        await Category.init();
+    });
 
-beforeEach(async () => {
-    // Start every test with an empty event collection.
-    await Event.deleteMany({});
-});
+    beforeEach(async () => {
+        // Clear collections before every test.
+        await Event.deleteMany({});
+        await Category.deleteMany({});
+
+        // Seed categories required by EventService.
+        await Category.insertMany([
+            { name: "concert" },
+            { name: "conference" },
+            { name: "sports" },
+            { name: "theatre" }
+        ]);
+    });
 
     // ==========================================
     // CREATE EVENT TESTS
@@ -98,12 +103,14 @@ beforeEach(async () => {
             expect(response.body.data.totalSeats).toBe(200);
             expect(response.body.data.availableSeats).toBe(200);
 
-            // Verify that the event was actually saved in MongoDB.
             const savedEvent = await Event.findOne({
                 eventCode: "EVT-101"
             });
 
             expect(savedEvent).not.toBeNull();
+            expect(savedEvent.category).toBeInstanceOf(
+                mongoose.Types.ObjectId
+            );
         });
 
         test("should automatically convert event code to uppercase", async () => {
@@ -140,7 +147,7 @@ beforeEach(async () => {
                 category: "birthday"
             });
 
-            expect(response.status).toBe(400);
+            expect(response.status).toBe(404);
         });
 
         test("should reject past event date", async () => {
@@ -397,7 +404,8 @@ beforeEach(async () => {
 
             expect(response.status).toBe(200);
             expect(response.body.events).toHaveLength(1);
-            expect(response.body.events[0].category).toBe("concert");
+            expect(response.body.events[0].category.name)
+                .toBe("concert");
         });
 
         test("should search events by venue", async () => {
@@ -510,13 +518,18 @@ beforeEach(async () => {
 
         test("should not return past events", async () => {
             // Insert directly because the API correctly rejects past events.
-           await Event.create({
-    ...validEvent({
-        eventCode: "EVT-318",
-        dateTime: "2020-01-01T10:00:00.000Z"
-    }),
-    availableSeats: 200
-});
+            const category = await Category.findOne({
+                name: "concert"
+            });
+
+            await Event.create({
+                ...validEvent({
+                    eventCode: "EVT-318",
+                    dateTime: "2020-01-01T10:00:00.000Z"
+                }),
+                category: category._id,
+                availableSeats: 200
+            });
 
             await createEvent({
                 eventCode: "EVT-319"

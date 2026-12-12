@@ -23,10 +23,10 @@ const eventSchema = new mongoose.Schema({
         trim: true, 
         maxlength: 150 
     },
-    category: {
-        type: String,
-        required: true,
-        enum: ["concert", "conference", "sports", "theatre"]
+     category: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Category",
+        required: true
     },
     dateTime: { 
         type: Date, 

@@ -5,8 +5,10 @@ const cors = require("cors");
 const authRoutes = require("./routes/auth.routes");
 const eventRoutes = require("./routes/event.routes");
 const bookingRoutes = require("./routes/booking.routes");
+const categoryRoutes = require("./routes/category.routes");
 
-const errorMiddleware = require("./middlewares/error.middleware");
+const errorHandler =
+    require("./middlewares/error.middleware");
 
 const app = express();
 
@@ -17,20 +19,22 @@ app.use(
     })
 );
 
-// Parse incoming JSON request bodies.
+// Parse JSON request bodies.
 app.use(express.json());
 
-// Authentication Routes.
+// Authentication routes.
 app.use("/api/auth", authRoutes);
 
-// Event Routes.
+// Event routes.
 app.use("/api/events", eventRoutes);
 
-// Booking Routes.
-// Booking router contains /events and /bookings endpoints.
+// Booking routes.
 app.use("/api", bookingRoutes);
 
-// Basic Health Check.
+// Category management routes.
+app.use("/api/categories", categoryRoutes);
+
+// Health check.
 app.get("/", (req, res) => {
     res.status(200).json({
         success: true,
@@ -38,7 +42,7 @@ app.get("/", (req, res) => {
     });
 });
 
-// Handle Unknown Routes.
+// Handle unknown routes.
 app.use((req, res) => {
     res.status(404).json({
         success: false,
@@ -46,7 +50,7 @@ app.use((req, res) => {
     });
 });
 
-// Global Error Handler (must be last).
-app.use(errorMiddleware);
+// Global error handler.
+app.use(errorHandler);
 
 module.exports = app;

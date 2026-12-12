@@ -1,13 +1,20 @@
 
+const Event = require("../models/event.model");
+
+// Repository isolates MongoDB queries from business logic.
 class EventRepository {
     // Inject Event model into the repository.
-    constructor(EventModel) {
+    constructor(EventModel = Event) {
         this.Event = EventModel;
     }
 
     // Create a new event.
-    create(data) {
-        return this.Event.create(data);
+    async create(data) {
+        const event = await this.Event.create(data);
+
+        // Return the event with its category details.
+        return this.Event.findById(event._id)
+            .populate("category", "name description");
     }
 
     // Find an event using its MongoDB ID.
@@ -18,7 +25,7 @@ class EventRepository {
             query = query.session(session);
         }
 
-        return query;
+        return query.populate("category", "name description");
     }
 
     // Find an event using its event code.
@@ -36,10 +43,14 @@ class EventRepository {
 
     // Update an existing event.
     updateById(id, updates) {
-        return this.Event.findByIdAndUpdate(id, updates, {
-            new: true,
-            runValidators: true
-        });
+        return this.Event.findByIdAndUpdate(
+            id,
+            updates,
+            {
+                new: true,
+                runValidators: true
+            }
+        ).populate("category", "name description");
     }
 
     // Delete an event.
@@ -50,6 +61,7 @@ class EventRepository {
     // Find upcoming events with pagination.
     findUpcoming(filters, { page, limit }) {
         return this.Event.find(filters)
+            .populate("category", "name description")
             .sort({ dateTime: 1 })
             .skip((page - 1) * limit)
             .limit(limit);
@@ -58,6 +70,13 @@ class EventRepository {
     // Count upcoming events.
     countUpcoming(filters) {
         return this.Event.countDocuments(filters);
+    }
+
+    // Count events referencing a particular category.
+    countByCategoryId(categoryId) {
+        return this.Event.countDocuments({
+            category: categoryId
+        });
     }
 
     // Atomically reserve seats to prevent overselling.
@@ -105,7 +124,6 @@ class EventRepository {
             eventId,
             {
                 $inc: {
-                    
                     availableSeats: tickets
                 }
             },
