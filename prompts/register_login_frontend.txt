@@ -1,0 +1,1095 @@
+Project: Event ticket booking system
+Task: Register and login frontend
+
+Ai Link: https://chatgpt.com/share/6b1d9e65-edb0-83ec-b611-a685b5ad54ac
+Ai Tool: chatgpt
+
+Ai prompt: give me frontend page of register and login for my event ticket booking system in react.js in register field require firstname,lastname,email,mobile number,password and contain left side image and give responsive structure and also follow solid principle and tdd formate
+Ai response: ## **1. Frontend Folder Structure**
+
+```
+frontend/
+│
+├── public/
+│
+├── src/
+│   ├── assets/
+│   │   └── images/
+│   │
+│   ├── components/
+│   │   └── common/
+│   │       ├── Input.jsx
+│   │       └── Button.jsx
+│   │
+│   ├── layouts/
+│   │   └── AuthLayout.jsx
+│   │
+│   ├── pages/
+│   │   └── auth/
+│   │       ├── Login.jsx
+│   │       └── Register.jsx
+│   │
+│   ├── services/
+│   │   ├── api.js
+│   │   └── authService.js
+│   │
+│   ├── utils/
+│   │   └── validators.js
+│   │
+│   ├── tests/
+│   │   ├── pages/
+│   │   │   ├── Login.test.jsx
+│   │   │   └── Register.test.jsx
+│   │   ├── services/
+│   │   │   └── authService.test.js
+│   │   └── setup.js
+│   │
+│   ├── App.jsx
+│   ├── main.jsx
+│   └── index.css
+│
+├── .env
+├── index.html
+├── package.json
+└── vite.config.js
+```
+
+## **2. Install Dependencies**
+
+```
+npm install axios react-router-dom lucide-react
+npm install -D vitest @testing-library/react @testing-library/jest-dom @testing-library/user-event jsdom
+```
+
+## **3. TDD – RED Phase (Write Tests First)**
+
+**File:&#x20;**`src/tests/setup.js`
+
+```
+import '@testing-library/jest-dom';
+```
+
+**File:&#x20;**`src/tests/pages/Register.test.jsx`
+
+```
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import Register from '../../pages/auth/Register';
+import authService from '../../services/authService';
+
+vi.mock('../../services/authService', () => ({
+  default: {
+    registerUser: vi.fn(),
+  },
+}));
+
+describe('Register Page', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const renderPage = () =>
+    render(
+      <MemoryRouter>
+        <Register />
+      </MemoryRouter>
+    );
+
+  it('should render all registration fields', () => {
+    renderPage();
+
+    expect(screen.getByLabelText(/first name/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/last name/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/email address/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/mobile number/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^password$/i)).toBeInTheDocument();
+  });
+
+  it('should display validation errors for empty fields', async () => {
+    renderPage();
+
+    fireEvent.click(screen.getByRole('button', {
+      name: /create account/i,
+    }));
+
+    expect(await screen.findByText(/first name is required/i))
+      .toBeInTheDocument();
+  });
+
+  it('should reject invalid mobile numbers', async () => {
+    renderPage();
+
+    fireEvent.change(screen.getByLabelText(/first name/i), {
+      target: { value: 'John' },
+    });
+
+    fireEvent.change(screen.getByLabelText(/last name/i), {
+      target: { value: 'Doe' },
+    });
+
+    fireEvent.change(screen.getByLabelText(/email address/i), {
+      target: { value: 'john@example.com' },
+    });
+
+    fireEvent.change(screen.getByLabelText(/mobile number/i), {
+      target: { value: '12345' },
+    });
+
+    fireEvent.change(screen.getByLabelText(/^password$/i), {
+      target: { value: 'Password@123' },
+    });
+
+    fireEvent.click(screen.getByRole('button', {
+      name: /create account/i,
+    }));
+
+    expect(await screen.findByText(/valid 10-digit mobile number/i))
+      .toBeInTheDocument();
+
+    expect(authService.registerUser).not.toHaveBeenCalled();
+  });
+
+  it('should submit valid registration details', async () => {
+    authService.registerUser.mockResolvedValue({
+      message: 'Registration successful',
+    });
+
+    renderPage();
+
+    fireEvent.change(screen.getByLabelText(/first name/i), {
+      target: { value: 'John' },
+    });
+
+    fireEvent.change(screen.getByLabelText(/last name/i), {
+      target: { value: 'Doe' },
+    });
+
+    fireEvent.change(screen.getByLabelText(/email address/i), {
+      target: { value: 'john@example.com' },
+    });
+
+    fireEvent.change(screen.getByLabelText(/mobile number/i), {
+      target: { value: '9876543210' },
+    });
+
+    fireEvent.change(screen.getByLabelText(/^password$/i), {
+      target: { value: 'Password@123' },
+    });
+
+    fireEvent.click(screen.getByRole('button', {
+      name: /create account/i,
+    }));
+
+    await waitFor(() => {
+      expect(authService.registerUser).toHaveBeenCalledWith({
+        firstName: 'John',
+        lastName: 'Doe',
+        email: 'john@example.com',
+        mobile: '9876543210',
+        password: 'Password@123',
+      });
+    });
+  });
+});
+```
+
+**File:&#x20;**`src/tests/pages/Login.test.jsx`
+
+```
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import Login from '../../pages/auth/Login';
+import authService from '../../services/authService';
+
+vi.mock('../../services/authService', () => ({
+  default: {
+    loginUser: vi.fn(),
+  },
+}));
+
+describe('Login Page', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('should render login fields', () => {
+    render(
+      <MemoryRouter>
+        <Login />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByLabelText(/email address/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^password$/i)).toBeInTheDocument();
+  });
+
+  it('should show validation errors for empty fields', async () => {
+    render(
+      <MemoryRouter>
+        <Login />
+      </MemoryRouter>
+    );
+
+    fireEvent.click(screen.getByRole('button', {
+      name: /log in/i,
+    }));
+
+    expect(await screen.findByText(/email is required/i))
+      .toBeInTheDocument();
+  });
+
+  it('should submit valid login details', async () => {
+    authService.loginUser.mockResolvedValue({
+      token: 'test-token',
+    });
+
+    render(
+      <MemoryRouter>
+        <Login />
+      </MemoryRouter>
+    );
+
+    fireEvent.change(screen.getByLabelText(/email address/i), {
+      target: { value: 'john@example.com' },
+    });
+
+    fireEvent.change(screen.getByLabelText(/^password$/i), {
+      target: { value: 'Password@123' },
+    });
+
+    fireEvent.click(screen.getByRole('button', {
+      name: /log in/i,
+    }));
+
+    await waitFor(() => {
+      expect(authService.loginUser).toHaveBeenCalledWith({
+        email: 'john@example.com',
+        password: 'Password@123',
+      });
+    });
+  });
+});
+```
+
+**File:&#x20;**`src/tests/services/authService.test.js`
+
+```
+import { describe, it, expect, vi } from 'vitest';
+import authService from '../../services/authService';
+import api from '../../services/api';
+
+vi.mock('../../services/api', () => ({
+  default: {
+    post: vi.fn(),
+  },
+}));
+
+describe('Auth Service', () => {
+  it('should call registration API', async () => {
+    const userData = {
+      firstName: 'John',
+      lastName: 'Doe',
+      email: 'john@example.com',
+      mobile: '9876543210',
+      password: 'Password@123',
+    };
+
+    api.post.mockResolvedValue({ data: { message: 'Success' } });
+
+    await authService.registerUser(userData);
+
+    expect(api.post).toHaveBeenCalledWith(
+      '/api/auth/register',
+      userData
+    );
+  });
+
+  it('should call login API', async () => {
+    const userData = {
+      email: 'john@example.com',
+      password: 'Password@123',
+    };
+
+    api.post.mockResolvedValue({ data: { token: 'test-token' } });
+
+    await authService.loginUser(userData);
+
+    expect(api.post).toHaveBeenCalledWith(
+      '/api/auth/login',
+      userData
+    );
+  });
+});
+```
+
+**File:&#x20;**`vitest.config.js`
+
+```
+import { defineConfig } from 'vitest/config';
+import react from '@vitejs/plugin-react';
+
+export default defineConfig({
+  plugins: [react()],
+
+  test: {
+    environment: 'jsdom',
+    globals: true,
+    setupFiles: './src/tests/setup.js',
+    css: true,
+  },
+});
+```
+
+**Run RED phase:**
+
+```
+npm run test:run
+```
+
+## **4. GREEN Phase – Implementation**
+
+### **A. Reusable Components**
+
+**File:&#x20;**`src/components/common/Input.jsx`
+
+```
+import { forwardRef } from 'react';
+
+const Input = forwardRef(({
+  label,
+  name,
+  type = 'text',
+  placeholder,
+  value,
+  onChange,
+  error,
+  icon: Icon,
+  autoComplete,
+}, ref) => {
+  return (
+    <div className="w-full">
+      <label
+        htmlFor={name}
+        className="mb-1.5 block text-sm font-medium text-gray-700"
+      >
+        {label}
+      </label>
+
+      <div className={`flex items-center rounded-lg border bg-white px-3 transition
+        ${error ? 'border-red-500' : 'border-gray-300 focus-within:border-purple-600'}
+      `}>
+        {Icon && <Icon size={18} className="text-gray-400" />}
+
+        <input
+          ref={ref}
+          id={name}
+          name={name}
+          type={type}
+          value={value}
+          onChange={onChange}
+          placeholder={placeholder}
+          autoComplete={autoComplete}
+          className="h-11 w-full bg-transparent px-3 text-sm text-gray-800 outline-none placeholder:text-gray-400"
+        />
+      </div>
+
+      {error && (
+        <p className="mt-1 text-xs text-red-500" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+});
+
+Input.displayName = 'Input';
+
+export default Input;
+```
+
+**File:&#x20;**`src/components/common/Button.jsx`
+
+```
+const Button = ({
+  children,
+  type = 'submit',
+  loading = false,
+  disabled = false,
+}) => {
+  return (
+    <button
+      type={type}
+      disabled={disabled || loading}
+      className="flex h-11 w-full items-center justify-center rounded-lg bg-purple-700 px-4 text-sm font-semibold text-white transition hover:bg-purple-800 disabled:cursor-not-allowed disabled:opacity-60"
+    >
+      {loading ? 'Please wait...' : children}
+    </button>
+  );
+};
+
+export default Button;
+```
+
+### **B. Auth Layout**
+
+**File:&#x20;**`src/layouts/AuthLayout.jsx`
+
+```
+import { Link } from 'react-router-dom';
+
+const AuthLayout = ({ children, title, description }) => {
+  return (
+    <div className="flex min-h-screen w-full bg-white">
+
+      {/* Left Image Section */}
+      <div className="relative hidden min-h-screen w-1/2 overflow-hidden lg:block">
+
+        <img
+          src="https://images.unsplash.com/photo-1501386761578-eac5c94b800a?w=1200&auto=format&fit=crop"
+          alt="Live music concert"
+          className="absolute inset-0 h-full w-full object-cover"
+        />
+
+        <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-black/20" />
+
+        <div className="absolute left-12 top-10 z-10">
+          <Link to="/" className="text-3xl font-bold tracking-tight text-white">
+            good nights<span className="text-purple-400">.</span>
+          </Link>
+        </div>
+
+        <div className="absolute bottom-16 left-12 right-12 z-10">
+          <p className="mb-4 text-sm font-semibold uppercase tracking-[4px] text-purple-300">
+            Experience the extraordinary
+          </p>
+
+          <h1 className="max-w-lg text-5xl font-bold leading-tight text-white">
+            Discover live music, unforgettable performances and amazing events.
+          </h1>
+
+          <p className="mt-5 max-w-md text-base leading-7 text-gray-200">
+            Find your next experience, book your tickets and create memories
+            that last forever.
+          </p>
+        </div>
+      </div>
+
+      {/* Right Form Section */}
+      <div className="flex min-h-screen w-full items-center justify-center px-5 py-8 sm:px-10 lg:w-1/2 lg:px-12">
+        <div className="w-full max-w-md">
+
+          <div className="mb-7 lg:hidden">
+            <Link to="/" className="text-3xl font-bold text-gray-900">
+              good nights<span className="text-purple-600">.</span>
+            </Link>
+          </div>
+
+          <div className="mb-7">
+            <h2 className="text-3xl font-bold tracking-tight text-gray-900">
+              {title}
+            </h2>
+
+            <p className="mt-2 text-sm leading-6 text-gray-500">
+              {description}
+            </p>
+          </div>
+
+          {children}
+
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default AuthLayout;
+```
+
+### **C. Validation**
+
+**File:&#x20;**`src/utils/validators.js`
+
+```
+export const validateRegister = (data) => {
+  const errors = {};
+
+  if (!data.firstName.trim()) {
+    errors.firstName = 'First name is required';
+  }
+
+  if (!data.lastName.trim()) {
+    errors.lastName = 'Last name is required';
+  }
+
+  if (!data.email.trim()) {
+    errors.email = 'Email is required';
+  } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email)) {
+    errors.email = 'Enter a valid email address';
+  }
+
+  if (!data.mobile.trim()) {
+    errors.mobile = 'Mobile number is required';
+  } else if (!/^[0-9]{10}$/.test(data.mobile)) {
+    errors.mobile = 'Enter a valid 10-digit mobile number';
+  }
+
+  if (!data.password) {
+    errors.password = 'Password is required';
+  } else if (
+    !/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/.test(data.password)
+  ) {
+    errors.password =
+      'Password must include uppercase, lowercase, number and special character (minimum 8 characters)';
+  }
+
+  return errors;
+};
+
+export const validateLogin = (data) => {
+  const errors = {};
+
+  if (!data.email.trim()) {
+    errors.email = 'Email is required';
+  } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email)) {
+    errors.email = 'Enter a valid email address';
+  }
+
+  if (!data.password) {
+    errors.password = 'Password is required';
+  }
+
+  return errors;
+};
+```
+
+### **D. API and Auth Service**
+
+**File:&#x20;**`src/services/api.js`
+
+```
+import axios from 'axios';
+
+const api = axios.create({
+  baseURL: import.meta.env.VITE_API_URL || 'http://localhost:5000',
+  headers: {
+    'Content-Type': 'application/json',
+  },
+  timeout: 10000,
+});
+
+export default api;
+```
+
+**File:&#x20;**`src/services/authService.js`
+
+```
+import api from './api';
+
+const authService = {
+  registerUser: async (userData) => {
+    const response = await api.post('/api/auth/register', userData);
+    return response.data;
+  },
+
+  loginUser: async (userData) => {
+    const response = await api.post('/api/auth/login', userData);
+    return response.data;
+  },
+};
+
+export default authService;
+```
+
+### **E. Register Page**
+
+**File:&#x20;**`src/pages/auth/Register.jsx`
+
+```
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { User, Mail, Phone, Lock, Eye, EyeOff } from 'lucide-react';
+
+import AuthLayout from '../../layouts/AuthLayout';
+import Input from '../../components/common/Input';
+import Button from '../../components/common/Button';
+import authService from '../../services/authService';
+import { validateRegister } from '../../utils/validators';
+
+const Register = () => {
+  const navigate = useNavigate();
+
+  const [formData, setFormData] = useState({
+    firstName: '',
+    lastName: '',
+    email: '',
+    mobile: '',
+    password: '',
+  });
+
+  const [errors, setErrors] = useState({});
+  const [loading, setLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [apiError, setApiError] = useState('');
+
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+
+    setFormData((prev) => ({
+      ...prev,
+      [name]: name === 'mobile' ? value.replace(/\D/g, '').slice(0, 10) : value,
+    }));
+
+    setErrors((prev) => ({
+      ...prev,
+      [name]: '',
+    }));
+
+    setApiError('');
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+
+    const validationErrors = validateRegister(formData);
+    setErrors(validationErrors);
+
+    if (Object.keys(validationErrors).length > 0) return;
+
+    try {
+      setLoading(true);
+      setApiError('');
+
+      await authService.registerUser(formData);
+
+      navigate('/login', {
+        state: { message: 'Account created successfully. Please log in.' },
+      });
+    } catch (error) {
+      setApiError(
+        error.response?.data?.message ||
+        'Registration failed. Please try again.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <AuthLayout
+      title="Create an account."
+      description="Join us and discover amazing events around your city."
+    >
+      <form onSubmit={handleSubmit} noValidate className="space-y-4">
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+
+          <Input
+            label="First name"
+            name="firstName"
+            placeholder="Enter first name"
+            value={formData.firstName}
+            onChange={handleChange}
+            error={errors.firstName}
+            icon={User}
+            autoComplete="given-name"
+          />
+
+          <Input
+            label="Last name"
+            name="lastName"
+            placeholder="Enter last name"
+            value={formData.lastName}
+            onChange={handleChange}
+            error={errors.lastName}
+            icon={User}
+            autoComplete="family-name"
+          />
+
+        </div>
+
+        <Input
+          label="Email address"
+          name="email"
+          type="email"
+          placeholder="you@example.com"
+          value={formData.email}
+          onChange={handleChange}
+          error={errors.email}
+          icon={Mail}
+          autoComplete="email"
+        />
+
+        <Input
+          label="Mobile number"
+          name="mobile"
+          type="tel"
+          placeholder="Enter 10-digit mobile number"
+          value={formData.mobile}
+          onChange={handleChange}
+          error={errors.mobile}
+          icon={Phone}
+          autoComplete="tel"
+        />
+
+        <div className="relative">
+          <Input
+            label="Password"
+            name="password"
+            type={showPassword ? 'text' : 'password'}
+            placeholder="Create a strong password"
+            value={formData.password}
+            onChange={handleChange}
+            error={errors.password}
+            icon={Lock}
+            autoComplete="new-password"
+          />
+
+          <button
+            type="button"
+            onClick={() => setShowPassword(!showPassword)}
+            className="absolute right-3 top-9 text-gray-400 hover:text-gray-700"
+            aria-label={showPassword ? 'Hide password' : 'Show password'}
+          >
+            {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+          </button>
+        </div>
+
+        <p className="text-xs leading-5 text-gray-500">
+          Password must include uppercase, lowercase, number and special character.
+        </p>
+
+        {apiError && (
+          <p role="alert" className="text-sm text-red-500">
+            {apiError}
+          </p>
+        )}
+
+        <Button loading={loading}>
+          Create account
+        </Button>
+
+        <p className="pt-2 text-center text-sm text-gray-500">
+          Already have an account?{' '}
+          <Link
+            to="/login"
+            className="font-semibold text-purple-700 hover:text-purple-900"
+          >
+            Log in
+          </Link>
+        </p>
+
+      </form>
+    </AuthLayout>
+  );
+};
+
+export default Register;
+```
+
+### **F. Login Page**
+
+**File:&#x20;**`src/pages/auth/Login.jsx`
+
+```
+import { useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Mail, Lock, Eye, EyeOff } from 'lucide-react';
+
+import AuthLayout from '../../layouts/AuthLayout';
+import Input from '../../components/common/Input';
+import Button from '../../components/common/Button';
+import authService from '../../services/authService';
+import { validateLogin } from '../../utils/validators';
+
+const Login = () => {
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  const [formData, setFormData] = useState({
+    email: '',
+    password: '',
+  });
+
+  const [errors, setErrors] = useState({});
+  const [loading, setLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [apiError, setApiError] = useState('');
+
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+
+    setFormData((prev) => ({
+      ...prev,
+      [name]: value,
+    }));
+
+    setErrors((prev) => ({
+      ...prev,
+      [name]: '',
+    }));
+
+    setApiError('');
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+
+    const validationErrors = validateLogin(formData);
+    setErrors(validationErrors);
+
+    if (Object.keys(validationErrors).length > 0) return;
+
+    try {
+      setLoading(true);
+      setApiError('');
+
+      const response = await authService.loginUser(formData);
+
+      if (response.token) {
+        localStorage.setItem('token', response.token);
+      }
+
+      navigate('/');
+
+    } catch (error) {
+      setApiError(
+        error.response?.data?.message ||
+        'Invalid email or password. Please try again.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <AuthLayout
+      title="Welcome back."
+      description="Log in to discover events and manage your bookings."
+    >
+      <form onSubmit={handleSubmit} noValidate className="space-y-5">
+
+        {location.state?.message && (
+          <p className="rounded-lg bg-green-50 p-3 text-sm text-green-700">
+            {location.state.message}
+          </p>
+        )}
+
+        <Input
+          label="Email address"
+          name="email"
+          type="email"
+          placeholder="you@example.com"
+          value={formData.email}
+          onChange={handleChange}
+          error={errors.email}
+          icon={Mail}
+          autoComplete="email"
+        />
+
+        <div className="relative">
+          <Input
+            label="Password"
+            name="password"
+            type={showPassword ? 'text' : 'password'}
+            placeholder="Enter your password"
+            value={formData.password}
+            onChange={handleChange}
+            error={errors.password}
+            icon={Lock}
+            autoComplete="current-password"
+          />
+
+          <button
+            type="button"
+            onClick={() => setShowPassword(!showPassword)}
+            className="absolute right-3 top-9 text-gray-400 hover:text-gray-700"
+            aria-label={showPassword ? 'Hide password' : 'Show password'}
+          >
+            {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+          </button>
+        </div>
+
+        {apiError && (
+          <p role="alert" className="text-sm text-red-500">
+            {apiError}
+          </p>
+        )}
+
+        <Button loading={loading}>
+          Log in
+        </Button>
+
+        <p className="pt-2 text-center text-sm text-gray-500">
+          Don't have an account?{' '}
+          <Link
+            to="/register"
+            className="font-semibold text-purple-700 hover:text-purple-900"
+          >
+            Create account
+          </Link>
+        </p>
+
+      </form>
+    </AuthLayout>
+  );
+};
+
+export default Login;
+```
+
+### **G. Application Routing**
+
+**File:&#x20;**`src/App.jsx`
+
+```
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+
+import Login from './pages/auth/Login';
+import Register from './pages/auth/Register';
+
+const App = () => {
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/" element={<Navigate to="/login" replace />} />
+        <Route path="/login" element={<Login />} />
+        <Route path="/register" element={<Register />} />
+        <Route path="*" element={<Navigate to="/login" replace />} />
+      </Routes>
+    </BrowserRouter>
+  );
+};
+
+export default App;
+```
+
+**File:&#x20;**`src/main.jsx`
+
+```
+import React from 'react';
+import ReactDOM from 'react-dom/client';
+
+import App from './App';
+import './index.css';
+
+ReactDOM.createRoot(document.getElementById('root')).render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>
+);
+```
+
+### **H. Global CSS**
+
+**File:&#x20;**`src/index.css`
+
+```
+@import "tailwindcss";
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  min-height: 100%;
+}
+
+body {
+  min-width: 320px;
+  font-family: Arial, Helvetica, sans-serif;
+  background: #ffffff;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+}
+```
+
+### **I. Environment Configuration**
+
+**File:&#x20;**`.env`
+
+```
+VITE_API_URL=http://localhost:5000
+```
+
+### **J. Package Scripts**
+
+Add these scripts inside `package.json`:
+
+```
+{
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest",
+    "test:run": "vitest run"
+  }
+}
+```
+
+## **5. REFACTOR Phase – SOLID Architecture**
+
+| Principle             | Implementation                                                             |
+| --------------------- | -------------------------------------------------------------------------- |
+| Single Responsibility | Pages, components, services and validators have separate responsibilities. |
+| Open/Closed           | Reusable Input and Button components can be extended through props.        |
+| Liskov Substitution   | Shared components maintain consistent interfaces.                          |
+| Interface Segregation | Components receive only the props they require.                            |
+| Dependency Inversion  | Pages depend on the authService abstraction instead of Axios directly.     |
+
+## **6. Final Testing**
+
+Run these commands:
+
+```
+# Step 1: Run all tests
+npm run test:run
+
+# Step 2: Start frontend
+npm run dev
+
+# Step 3: Production build
+npm run build
+```
+
+## **7. Expected UI Design**
+
+[I nostri Eventi, Format e Festival  | Plasma Concerti](https://images.openai.com/static-rsc-4/gpWjY2MkOjcSM9fpkESNtzYgHeG4CchMuS9RjDcp3xDL3fZ7YtYGHHbW1I7M0TnN3bokuJ0bz5dmnBeyxeu8_1IR--pjmClGgap3fe4UAhV3ntqaEnC05lyacxmml8mMJKXhbEIKMVkT7LN2PUIv-cxV3vF0sGL9KPUHFNm5fzQ?purpose=inline)
+
+**Left side**
+
+Concert background, brand name and promotional text.
+
+[Login & Registration - Awwwards](https://images.openai.com/static-rsc-4/abedbrCUtYENPPDavfkNFedkJZbjfPkXIfGTSeEs8S2ncgBrvDMtd6Wz6wGXIIIm8M_B_RwkPY9yDycz9LaUtpl9qVt16qfdHuqpPw1f5VGJZGYHDxyGhskWh_txqwPxaWGRdfku3w7vBeBasWyJmEvCqwRouGOXv5n1Ra8yP9k?purpose=inline)
+
+**Right side**
+
+Clean registration/login form with purple buttons and responsive fields.
+
+**Responsive behavior:**
+
+- Desktop: 50% image and 50% form.
+- Tablet: Form adapts to available width.
+- Mobile: Image section hidden and form occupies full width.
+- No unnecessary horizontal scrolling.
+
+**Backend API integration:** The implementation expects `POST /api/auth/register` and `POST /api/auth/login`, with registration fields `firstName`, `lastName`, `email`, `mobile`, and `password`. Ensure these match your Express routes and response format.
