@@ -1,0 +1,829 @@
+Project: Event ticket booking system
+Task: Event backend
+
+Ai Link: https://chatgpt.com/share/6b1cfff1-e1dc-83e8-a66d-2658f2071d6e
+Ai Tool: chatgpt
+
+Ai Prompt: give me Events code in MERN stack for Event ticket booking system which follow SOLID principle and also follow TDD
+in model: event must have a unique ID, event code, name, venue, category (e.g., concert, conference, sports, theatre), date and time, ticket price, and number of seats available
+also manage unique event code,ticket count whole number
+an admin can add new event,update an event details,delete an event
+an user can view list of all upcoming event ,search for event by name,category,venue,daterange or price range
+
+
+Ai response: MERN Event Ticket Booking System – Events Module
+We will develop the Events module using MERN Stack, following:
+1. SOLID principles – proper separation of responsibilities.
+2. TDD (Test-Driven Development) – RED → GREEN → REFACTOR.
+3. Clean architecture – Controller → Service → Repository → Model.
+4. JWT authentication – reuse your existing login and authentication system.
+5. Role-based authorization – only admins can create, update and delete events.
+We will use your existing CommonJS, Express, MongoDB, Mongoose, Jest and Supertest backend structure. We will not create a second authentication system.
+1. Functional requirements
+Feature	Admin	Normal user
+Create event	Allowed	No
+Update event	Allowed	No
+Delete event	Allowed	No
+View upcoming events	Yes	Yes
+Search by event name	Yes	Yes
+Search by category	Yes	Yes
+Search by venue	Yes	Yes
+Filter by date range	Yes	Yes
+Filter by price range	Yes	Yes
+Event model
+We will maintain these fields:
+Field	Validation
+_id	MongoDB unique ID
+eventCode	Required, unique, uppercase
+name	Required
+venue	Required
+category	Concert, Conference, Sports, Theatre
+dateTime	Valid future date
+ticketPrice	Number, minimum 0
+totalSeats	Whole number, minimum 1
+availableSeats	Whole number, managed by backend
+isActive	Boolean
+Important seat management: When an admin creates an event with 100 seats, availableSeats automatically becomes 100. The admin cannot directly manipulate available seats through the create/update API.
+2. Project folder structure
+We will keep your existing authentication files and add the Events module.
+backend/
+│
+├── src/
+│   ├── config/
+│   │
+│   ├── models/
+│   │   ├── user.model.js
+│   │   └── event.model.js
+│   │
+│   ├── repositories/
+│   │   └── event.repository.js
+│   │
+│   ├── services/
+│   │   └── event.service.js
+│   │
+│   ├── controllers/
+│   │   └── event.controller.js
+│   │
+│   ├── routes/
+│   │   └── event.routes.js
+│   │
+│   ├── middlewares/
+│   │   ├── authenticate.js       (existing)
+│   │   └── authorizeAdmin.js
+│   │
+│   ├── validators/
+│   │   └── event.validator.js
+│   │
+│   ├── utils/
+│   │   └── ApiError.js
+│   │
+│   ├── app.js
+│   └── server.js
+│
+├── tests/
+│   ├── helpers/
+│   │   ├── database.helper.js
+│   │   ├── event.helper.js
+│   │   └── auth.helper.js
+│   │
+│   ├── unit/
+│   │   ├── event.service.test.js
+│   │   └── event.repository.test.js
+│   │
+│   └── integration/
+│       └── event.integration.test.js
+│
+└── package.json
+3. TDD – First write test cases (RED)
+Before writing implementation code, we will decide what the system must do and write tests.
+
+Our development cycle:
+RED
+Step 1 – Write failing tests
+Tests should fail because the feature does not exist yet.GREEN
+Step 2 – Write minimum implementation
+Write only enough code to make the tests pass.REFACTOR
+Step 3 – Improve the code
+Improve readability, remove duplication and maintain SOLID principles without breaking tests.
+Test cases we need
+Create event
+- Admin can create an event.
+- Event code must be unique.
+- Event name cannot be empty.
+- Category must be valid.
+- Event date must be in the future.
+- Ticket price cannot be negative.
+- Total seats must be a whole number.
+- Available seats automatically equal total seats.
+- Normal user cannot create an event.
+Update event
+- Admin can update event details.
+- Updating event code must check uniqueness.
+- Invalid event ID returns 404.
+- Normal user cannot update an event.
+- Available seats cannot be directly changed.
+Delete event
+- Admin can delete an event.
+- Deleting a nonexistent event returns 404.
+- Normal user cannot delete an event.
+View and search events
+- User can see upcoming active events.
+- User can search by name.
+- User can filter by category and venue.
+- User can filter using date range.
+- User can filter using price range.
+- Multiple filters work together.
+4. Install dependencies
+From your backend directory:
+npm install express mongoose dotenv cors bcryptjs jsonwebtoken zod
+npm install --save-dev jest supertest mongodb-memory-server
+Add these scripts to your existing package.json:
+{
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "nodemon src/server.js",
+    "test": "jest --runInBand",
+    "test:unit": "jest --runInBand tests/unit",
+    "test:integration": "jest --runInBand tests/integration"
+  }
+}
+Do not replace your existing dependencies or scripts unnecessarily.
+5. Download the Events module code
+events_module_tdd.zip
+13 files
+Includes:
+- Event Mongoose model
+- Event repository
+- Event service
+- Event controller
+- Event routes
+- Admin authorization middleware
+- Zod validation
+- Centralized error handling
+- Jest unit tests
+- Test helper and README
+   Download Events Module
+6. API endpoints
+All endpoints require your existing JWT authentication.
+Method	Endpoint	Access
+POST	/api/events	Admin
+PUT	/api/events/:id	Admin
+DELETE	/api/events/:id	Admin
+GET	/api/events	User/Admin
+GET	/api/events/search	User/Admin
+Create event – POST
+http://localhost:5000/api/events
+
+Example request:
+{
+    "eventCode": "EVT-101",
+    "name": "Music Festival",
+    "venue": "Ahmedabad Arena",
+    "category": "concert",
+    "dateTime": "2027-05-20T18:00:00.000Z",
+    "ticketPrice": 500,
+    "totalSeats": 200
+}
+The backend automatically sets:
+{
+    "availableSeats": 200,
+    "isActive": true
+}
+Update event – PUT
+/api/events/MONGODB_EVENT_ID
+{
+    "name": "Updated Music Festival",
+    "ticketPrice": 700,
+    "venue": "New Ahmedabad Arena"
+}
+Delete event – DELETE
+/api/events/MONGODB_EVENT_ID
+Search events – GET
+You can combine filters.
+Requirement	Query
+Name	?name=music
+Category	?category=concert
+Venue	?venue=ahmedabad
+Date range	?startDate=2027-05-01&endDate=2027-05-31
+Price range	?minPrice=100&maxPrice=1000
+Combined	?category=concert&minPrice=100&maxPrice=1000
+Pagination	?page=1&limit=10
+7. How SOLID principles are applied
+Principle	Implementation
+S – Single Responsibility	Model, repository, service and controller have separate responsibilities.
+O – Open/Closed	New search filters can be added without rewriting the entire architecture.
+L – Liskov Substitution	No unnecessary inheritance; repository dependencies can be replaced with compatible implementations.
+I – Interface Segregation	Each layer exposes only the methods it needs.
+D – Dependency Inversion	Service receives its repository through constructor injection.
+8. How to execute TDD
+Run these commands in order:
+# Step 1: Run unit tests
+npm run test:unit
+
+# Step 2: Run all tests
+npm test
+The supplied unit tests cover important service rules. The integration test suite still needs to be connected to your existing JWT test helpers and MongoDB test setup before running npm run test:integration.
+
+Important: The code assumes your existing authenticate.js exports the JWT middleware directly and your User model contains a role field. Public registration must always assign role: "user".
+
+One additional design decision: we keep totalSeats unchanged through the normal event-update endpoint. Once booking functionality is added, seat availability must be updated atomically to prevent two users from booking the same last seat.
+
+Recommended development order: First run the EventService unit tests, fix any failures, then connect the routes to your existing authentication system and test the complete APIs using Postman.
+
+
+Ai Prompt: give me integration test file for the test
+Ai response: Let's create the Event Integration Test using Jest, Supertest and MongoDB Memory Server.
+
+This test will check the complete flow:
+
+HTTP Request → Authentication → Admin Authorization → Validation → Controller → Service → Repository → MongoDB
+
+We will test actual event creation, updating, deletion and searching in a test database.
+
+Important: Since your existing authentication uses JWT, we will keep the authentication middleware in the application. For this integration test, we will mock only authentication to isolate the Events module and test its admin/user authorization. Your existing authentication tests should separately verify JWT validity.
+1. File location
+Create this file:
+
+backend/tests/integration/event.integration.test.js
+2. Complete integration test code
+
+const request = require("supertest");
+const mongoose = require("mongoose");
+const { MongoMemoryServer } = require("mongodb-memory-server");
+
+// Mock only authentication so we can independently test Events module authorization.
+// The existing JWT authentication should have its own tests.
+jest.mock("../../src/middlewares/authenticate", () => {
+    return (req, res, next) => {
+        const role = req.headers["x-test-role"];
+
+        // Requests without a test role are treated as unauthenticated.
+        if (!role) {
+            return res.status(401).json({
+                success: false,
+                message: "Authentication required."
+            });
+        }
+
+        // Simulate the user object normally populated by JWT middleware.
+        req.user = {
+            id: "test-user-id",
+            role
+        };
+
+        next();
+    };
+});
+
+// Import app only after defining the authentication mock.
+const app = require("../../src/app");
+const Event = require("../../src/models/event.model");
+
+describe("Event Integration Tests", () => {
+    let mongoServer;
+
+    // Generate a future date for event creation.
+    const getFutureDate = (days = 30) => {
+        const date = new Date();
+        date.setDate(date.getDate() + days);
+        return date.toISOString();
+    };
+
+    // Common valid event data used by multiple test cases.
+    const validEvent = (overrides = {}) => ({
+        eventCode: "EVT-101",
+        name: "Music Festival",
+        venue: "Ahmedabad Arena",
+        category: "concert",
+        dateTime: getFutureDate(),
+        ticketPrice: 500,
+        totalSeats: 200,
+        ...overrides
+    });
+
+    // Helper to send requests as an admin.
+    const adminRequest = () => ({
+        "x-test-role": "admin"
+    });
+
+    // Helper to send requests as a normal user.
+    const userRequest = () => ({
+        "x-test-role": "user"
+    });
+
+    // Helper to create an event through the actual HTTP API.
+    const createEvent = async (overrides = {}) => {
+        return request(app)
+            .post("/api/events")
+            .set(adminRequest())
+            .send(validEvent(overrides));
+    };
+
+    beforeAll(async () => {
+        // Start an isolated in-memory MongoDB instance.
+        mongoServer = await MongoMemoryServer.create();
+
+        const mongoUri = mongoServer.getUri();
+
+        // Connect Mongoose to the test database.
+        await mongoose.connect(mongoUri);
+
+        // Ensure the unique eventCode index exists before duplicate tests.
+        await Event.init();
+    });
+
+    beforeEach(async () => {
+        // Start every test with an empty event collection.
+        await Event.deleteMany({});
+    });
+
+    afterAll(async () => {
+        // Close database connection and stop MongoDB Memory Server.
+        await mongoose.connection.dropDatabase();
+        await mongoose.disconnect();
+
+        if (mongoServer) {
+            await mongoServer.stop();
+        }
+    });
+
+    // ==========================================
+    // CREATE EVENT TESTS
+    // ==========================================
+
+    describe("POST /api/events - Create Event", () => {
+
+        test("should allow admin to create an event", async () => {
+            const response = await createEvent();
+
+            expect(response.status).toBe(201);
+            expect(response.body.success).toBe(true);
+            expect(response.body.data.eventCode).toBe("EVT-101");
+            expect(response.body.data.name).toBe("Music Festival");
+            expect(response.body.data.totalSeats).toBe(200);
+            expect(response.body.data.availableSeats).toBe(200);
+
+            // Verify that the event was actually saved in MongoDB.
+            const savedEvent = await Event.findOne({
+                eventCode: "EVT-101"
+            });
+
+            expect(savedEvent).not.toBeNull();
+        });
+
+        test("should automatically convert event code to uppercase", async () => {
+            const response = await createEvent({
+                eventCode: "evt-102"
+            });
+
+            expect(response.status).toBe(201);
+            expect(response.body.data.eventCode).toBe("EVT-102");
+        });
+
+        test("should reject duplicate event code", async () => {
+            await createEvent();
+
+            const response = await createEvent({
+                eventCode: "EVT-101",
+                name: "Another Festival"
+            });
+
+            expect(response.status).toBe(409);
+            expect(response.body.success).toBe(false);
+        });
+
+        test("should reject empty event name", async () => {
+            const response = await createEvent({
+                name: ""
+            });
+
+            expect(response.status).toBe(400);
+        });
+
+        test("should reject invalid category", async () => {
+            const response = await createEvent({
+                category: "birthday"
+            });
+
+            expect(response.status).toBe(400);
+        });
+
+        test("should reject past event date", async () => {
+            const response = await createEvent({
+                dateTime: "2020-01-01T10:00:00.000Z"
+            });
+
+            expect(response.status).toBe(400);
+        });
+
+        test("should reject negative ticket price", async () => {
+            const response = await createEvent({
+                ticketPrice: -100
+            });
+
+            expect(response.status).toBe(400);
+        });
+
+        test("should reject decimal seat count", async () => {
+            const response = await createEvent({
+                totalSeats: 10.5
+            });
+
+            expect(response.status).toBe(400);
+        });
+
+        test("should reject zero seats", async () => {
+            const response = await createEvent({
+                totalSeats: 0
+            });
+
+            expect(response.status).toBe(400);
+        });
+
+        test("should reject normal user creating an event", async () => {
+            const response = await request(app)
+                .post("/api/events")
+                .set(userRequest())
+                .send(validEvent());
+
+            expect(response.status).toBe(403);
+        });
+
+        test("should reject unauthenticated event creation", async () => {
+            const response = await request(app)
+                .post("/api/events")
+                .send(validEvent());
+
+            expect(response.status).toBe(401);
+        });
+
+    });
+
+    // ==========================================
+    // UPDATE EVENT TESTS
+    // ==========================================
+
+    describe("PUT /api/events/:id - Update Event", () => {
+
+        test("should allow admin to update event details", async () => {
+            const created = await createEvent();
+
+            const eventId = created.body.data._id;
+
+            const response = await request(app)
+                .put(`/api/events/${eventId}`)
+                .set(adminRequest())
+                .send({
+                    name: "Updated Music Festival",
+                    ticketPrice: 700,
+                    venue: "New Ahmedabad Arena"
+                });
+
+            expect(response.status).toBe(200);
+            expect(response.body.data.name)
+                .toBe("Updated Music Festival");
+            expect(response.body.data.ticketPrice).toBe(700);
+            expect(response.body.data.venue)
+                .toBe("New Ahmedabad Arena");
+        });
+
+        test("should reject update with duplicate event code", async () => {
+            const first = await createEvent({
+                eventCode: "EVT-201"
+            });
+
+            await createEvent({
+                eventCode: "EVT-202"
+            });
+
+            const response = await request(app)
+                .put(`/api/events/${first.body.data._id}`)
+                .set(adminRequest())
+                .send({
+                    eventCode: "EVT-202"
+                });
+
+            expect(response.status).toBe(409);
+        });
+
+        test("should return 404 for nonexistent event", async () => {
+            const fakeId = new mongoose.Types.ObjectId();
+
+            const response = await request(app)
+                .put(`/api/events/${fakeId}`)
+                .set(adminRequest())
+                .send({
+                    name: "Updated Event"
+                });
+
+            expect(response.status).toBe(404);
+        });
+
+        test("should not allow normal user to update event", async () => {
+            const created = await createEvent();
+
+            const response = await request(app)
+                .put(`/api/events/${created.body.data._id}`)
+                .set(userRequest())
+                .send({
+                    name: "Unauthorized Update"
+                });
+
+            expect(response.status).toBe(403);
+        });
+
+        test("should not allow direct modification of available seats", async () => {
+            const created = await createEvent();
+
+            const response = await request(app)
+                .put(`/api/events/${created.body.data._id}`)
+                .set(adminRequest())
+                .send({
+                    availableSeats: 999
+                });
+
+            expect(response.status).toBe(400);
+
+            const savedEvent = await Event.findById(
+                created.body.data._id
+            );
+
+            expect(savedEvent.availableSeats).toBe(200);
+        });
+
+    });
+
+    // ==========================================
+    // DELETE EVENT TESTS
+    // ==========================================
+
+    describe("DELETE /api/events/:id - Delete Event", () => {
+
+        test("should allow admin to delete event", async () => {
+            const created = await createEvent();
+
+            const eventId = created.body.data._id;
+
+            const response = await request(app)
+                .delete(`/api/events/${eventId}`)
+                .set(adminRequest());
+
+            expect(response.status).toBe(200);
+
+            const deletedEvent = await Event.findById(eventId);
+
+            expect(deletedEvent).toBeNull();
+        });
+
+        test("should return 404 when deleting nonexistent event", async () => {
+            const fakeId = new mongoose.Types.ObjectId();
+
+            const response = await request(app)
+                .delete(`/api/events/${fakeId}`)
+                .set(adminRequest());
+
+            expect(response.status).toBe(404);
+        });
+
+        test("should not allow normal user to delete event", async () => {
+            const created = await createEvent();
+
+            const response = await request(app)
+                .delete(`/api/events/${created.body.data._id}`)
+                .set(userRequest());
+
+            expect(response.status).toBe(403);
+        });
+
+    });
+
+    // ==========================================
+    // VIEW AND SEARCH EVENT TESTS
+    // ==========================================
+
+    describe("GET /api/events - View and Search Events", () => {
+
+        test("should return all upcoming events", async () => {
+            await createEvent({
+                eventCode: "EVT-301",
+                name: "Music Festival"
+            });
+
+            await createEvent({
+                eventCode: "EVT-302",
+                name: "Tech Conference",
+                category: "conference"
+            });
+
+            const response = await request(app)
+                .get("/api/events")
+                .set(userRequest());
+
+            expect(response.status).toBe(200);
+            expect(response.body.events).toHaveLength(2);
+        });
+
+        test("should search event by name", async () => {
+            await createEvent({
+                eventCode: "EVT-303",
+                name: "Rock Music Festival"
+            });
+
+            await createEvent({
+                eventCode: "EVT-304",
+                name: "Tech Conference",
+                category: "conference"
+            });
+
+            const response = await request(app)
+                .get("/api/events?name=Rock")
+                .set(userRequest());
+
+            expect(response.status).toBe(200);
+            expect(response.body.events).toHaveLength(1);
+            expect(response.body.events[0].name)
+                .toBe("Rock Music Festival");
+        });
+
+        test("should filter events by category", async () => {
+            await createEvent({
+                eventCode: "EVT-305",
+                category: "concert"
+            });
+
+            await createEvent({
+                eventCode: "EVT-306",
+                category: "sports"
+            });
+
+            const response = await request(app)
+                .get("/api/events?category=concert")
+                .set(userRequest());
+
+            expect(response.status).toBe(200);
+            expect(response.body.events).toHaveLength(1);
+            expect(response.body.events[0].category).toBe("concert");
+        });
+
+        test("should search events by venue", async () => {
+            await createEvent({
+                eventCode: "EVT-307",
+                venue: "Ahmedabad Stadium"
+            });
+
+            await createEvent({
+                eventCode: "EVT-308",
+                venue: "Surat Arena"
+            });
+
+            const response = await request(app)
+                .get("/api/events?venue=Ahmedabad")
+                .set(userRequest());
+
+            expect(response.status).toBe(200);
+            expect(response.body.events).toHaveLength(1);
+        });
+
+        test("should filter events by date range", async () => {
+            await createEvent({
+                eventCode: "EVT-309",
+                dateTime: "2030-05-15T10:00:00.000Z"
+            });
+
+            await createEvent({
+                eventCode: "EVT-310",
+                dateTime: "2030-06-15T10:00:00.000Z"
+            });
+
+            const response = await request(app)
+                .get(
+                    "/api/events?startDate=2030-05-01&endDate=2030-05-31"
+                )
+                .set(userRequest());
+
+            expect(response.status).toBe(200);
+            expect(response.body.events).toHaveLength(1);
+            expect(response.body.events[0].eventCode).toBe("EVT-309");
+        });
+
+        test("should filter events by ticket price range", async () => {
+            await createEvent({
+                eventCode: "EVT-311",
+                ticketPrice: 500
+            });
+
+            await createEvent({
+                eventCode: "EVT-312",
+                ticketPrice: 2000
+            });
+
+            const response = await request(app)
+                .get("/api/events?minPrice=100&maxPrice=1000")
+                .set(userRequest());
+
+            expect(response.status).toBe(200);
+            expect(response.body.events).toHaveLength(1);
+            expect(response.body.events[0].ticketPrice).toBe(500);
+        });
+
+        test("should support multiple filters together", async () => {
+            await createEvent({
+                eventCode: "EVT-313",
+                name: "Rock Festival",
+                category: "concert",
+                venue: "Ahmedabad Arena",
+                ticketPrice: 500
+            });
+
+            await createEvent({
+                eventCode: "EVT-314",
+                name: "Rock Sports",
+                category: "sports",
+                venue: "Ahmedabad Arena",
+                ticketPrice: 500
+            });
+
+            const response = await request(app)
+                .get(
+                    "/api/events?name=Rock&category=concert&venue=Ahmedabad&minPrice=100&maxPrice=1000"
+                )
+                .set(userRequest());
+
+            expect(response.status).toBe(200);
+            expect(response.body.events).toHaveLength(1);
+            expect(response.body.events[0].eventCode).toBe("EVT-313");
+        });
+
+        test("should return pagination information", async () => {
+            await createEvent({ eventCode: "EVT-315" });
+            await createEvent({ eventCode: "EVT-316" });
+            await createEvent({ eventCode: "EVT-317" });
+
+            const response = await request(app)
+                .get("/api/events?page=1&limit=2")
+                .set(userRequest());
+
+            expect(response.status).toBe(200);
+            expect(response.body.events).toHaveLength(2);
+            expect(response.body.pagination).toEqual({
+                page: 1,
+                limit: 2,
+                total: 3,
+                pages: 2
+            });
+        });
+
+        test("should not return past events", async () => {
+            // Insert directly because the API correctly rejects past events.
+            await Event.create({
+                ...validEvent({
+                    eventCode: "EVT-318",
+                    dateTime: "2020-01-01T10:00:00.000Z"
+                })
+            });
+
+            await createEvent({
+                eventCode: "EVT-319"
+            });
+
+            const response = await request(app)
+                .get("/api/events")
+                .set(userRequest());
+
+            expect(response.status).toBe(200);
+            expect(response.body.events).toHaveLength(1);
+            expect(response.body.events[0].eventCode).toBe("EVT-319");
+        });
+
+    });
+
+});
+
+3. Configure Jest
+Check your backend/package.json:
+{
+  "scripts": {
+    "test": "jest --runInBand",
+    "test:unit": "jest --runInBand tests/unit",
+    "test:integration": "jest --runInBand tests/integration"
+  }
+}
+Make sure these dependencies are installed:
+npm install --save-dev jest supertest mongodb-memory-server
+4. Run integration tests
+Open your backend terminal:
+npm run test:integration
+MongoDB Memory Server starts an isolated database for testing. You do not need to start your normal MongoDB server for this test.
+5. Expected test coverage
+23 test cases
+Module	Tests
+Create event	11
+Update event	5
+Delete event	3
+View and search	9
+Total	28
+The test count above is 28 (11 + 5 + 3 + 9).
+
+One important note: These tests assume your event route uses the same middleware path shown in the Events module code and your app.js mounts /api/events.
+
+After running the tests, share any failing test output. We can fix it step by step without changing your existing authentication architecture.

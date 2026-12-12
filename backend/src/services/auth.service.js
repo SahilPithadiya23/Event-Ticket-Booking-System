@@ -32,7 +32,8 @@ class AuthService {
             mobileNo: userData.mobileNo,
             email_id: email,
             password: hashedPassword,
-            isActive: true
+            isActive: true,
+            role: "user"
         });
 
         // Generate authentication token after successful registration.
@@ -82,7 +83,8 @@ class AuthService {
             lastName: user.lastName,
             mobileNo: user.mobileNo,
             email_id: user.email_id,
-            isActive: user.isActive
+            isActive: user.isActive,
+            role: user.role
         };
 
         return {
