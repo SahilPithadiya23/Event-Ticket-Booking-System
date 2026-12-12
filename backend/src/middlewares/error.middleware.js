@@ -1,8 +1,19 @@
 
 const errorHandler = (error, req, res, next) => {
+
+    // If response headers are already sent, pass error to Express.
     if (res.headersSent) {
         return next(error);
     }
+
+    // Log unexpected server errors for debugging.
+   if (
+    !error.isOperational &&
+    error.name !== "CastError" &&
+    error.name !== "ValidationError"
+) {
+    console.error(error);
+}
 
     // Handle duplicate MongoDB fields.
     if (error.code === 11000) {
@@ -21,7 +32,9 @@ const errorHandler = (error, req, res, next) => {
         return res.status(400).json({
             success: false,
             message: "Database validation failed.",
-            errors: Object.values(error.errors).map(item => item.message)
+            errors: Object.values(error.errors).map(
+                item => item.message
+            )
         });
     }
 
@@ -33,24 +46,25 @@ const errorHandler = (error, req, res, next) => {
         });
     }
 
-    // Handle existing authentication errors.
+    // Handle known authentication errors.
     const knownErrors = {
         "Email already registered": 409,
         "Invalid email or password": 401,
         "Account is inactive": 403
     };
 
-    // IMPORTANT: Handle ApiError statusCode.
+    // Determine appropriate HTTP status code.
     const statusCode =
         error.statusCode ||
         knownErrors[error.message] ||
         500;
 
+    // Send final error response.
     return res.status(statusCode).json({
         success: false,
         message: statusCode === 500
             ? "Internal server error."
-            : error.message
+            : error.message || "Internal Server Error"
     });
 };
 

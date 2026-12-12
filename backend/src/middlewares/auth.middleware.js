@@ -1,13 +1,11 @@
-// Middleware protects routes that require authentication.
+
 const tokenGenerator = require("../utils/tokenGenerator");
 const UserRepository = require("../repositories/user.repository");
 
-// Create repository for retrieving authenticated users.
 const userRepository = new UserRepository();
 
 const authenticate = async (req, res, next) => {
     try {
-        // Read JWT from Authorization header.
         const authHeader = req.headers.authorization;
 
         if (!authHeader || !authHeader.startsWith("Bearer ")) {
@@ -19,10 +17,8 @@ const authenticate = async (req, res, next) => {
 
         const token = authHeader.split(" ")[1];
 
-        // Verify JWT signature and expiration.
         const decoded = tokenGenerator.verify(token);
 
-        // Retrieve current account status from database.
         const user = await userRepository.findById(decoded.userId);
 
         if (!user || !user.isActive) {
@@ -32,7 +28,6 @@ const authenticate = async (req, res, next) => {
             });
         }
 
-        // Make authenticated user available to protected controllers.
         req.user = user;
 
         next();

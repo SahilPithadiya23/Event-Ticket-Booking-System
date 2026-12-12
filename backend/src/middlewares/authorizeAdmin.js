@@ -1,4 +1,4 @@
-// Run after the existing authenticate middleware, which sets req.user.
+
 const authorizeAdmin = (req, res, next) => {
     if (!req.user || req.user.role !== "admin") {
         return res.status(403).json({
@@ -6,6 +6,7 @@ const authorizeAdmin = (req, res, next) => {
             message: "Access denied. Admin role required."
         });
     }
+
     next();
 };
 

@@ -1,7 +1,7 @@
 
 const request = require("supertest");
 const mongoose = require("mongoose");
-const { MongoMemoryServer } = require("mongodb-memory-server");
+
 
 // Mock only authentication so we can independently test Events module authorization.
 // The existing JWT authentication should have its own tests.
@@ -32,7 +32,7 @@ const app = require("../../src/app");
 const Event = require("../../src/models/event.model");
 
 describe("Event Integration Tests", () => {
-    let mongoServer;
+
 
     // Generate a future date for event creation.
     const getFutureDate = (days = 30) => {
@@ -71,33 +71,16 @@ describe("Event Integration Tests", () => {
             .send(validEvent(overrides));
     };
 
-    beforeAll(async () => {
-        // Start an isolated in-memory MongoDB instance.
-        mongoServer = await MongoMemoryServer.create();
+   beforeAll(async () => {
+    // Ensure the unique eventCode index exists.
+    // MongoDB connection is already managed by tests/setup.js.
+    await Event.init();
+});
 
-        const mongoUri = mongoServer.getUri();
-
-        // Connect Mongoose to the test database.
-        await mongoose.connect(mongoUri);
-
-        // Ensure the unique eventCode index exists before duplicate tests.
-        await Event.init();
-    });
-
-    beforeEach(async () => {
-        // Start every test with an empty event collection.
-        await Event.deleteMany({});
-    });
-
-    afterAll(async () => {
-        // Close database connection and stop MongoDB Memory Server.
-        await mongoose.connection.dropDatabase();
-        await mongoose.disconnect();
-
-        if (mongoServer) {
-            await mongoServer.stop();
-        }
-    });
+beforeEach(async () => {
+    // Start every test with an empty event collection.
+    await Event.deleteMany({});
+});
 
     // ==========================================
     // CREATE EVENT TESTS

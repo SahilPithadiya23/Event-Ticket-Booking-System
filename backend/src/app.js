@@ -1,10 +1,12 @@
+
 const express = require("express");
 const cors = require("cors");
 
 const authRoutes = require("./routes/auth.routes");
 const eventRoutes = require("./routes/event.routes");
+const bookingRoutes = require("./routes/booking.routes");
 
-const errorHandler = require("./middlewares/error.middleware");
+const errorMiddleware = require("./middlewares/error.middleware");
 
 const app = express();
 
@@ -15,7 +17,7 @@ app.use(
     })
 );
 
-// Parse JSON request bodies.
+// Parse incoming JSON request bodies.
 app.use(express.json());
 
 // Authentication Routes.
@@ -23,6 +25,10 @@ app.use("/api/auth", authRoutes);
 
 // Event Routes.
 app.use("/api/events", eventRoutes);
+
+// Booking Routes.
+// Booking router contains /events and /bookings endpoints.
+app.use("/api", bookingRoutes);
 
 // Basic Health Check.
 app.get("/", (req, res) => {
@@ -41,6 +47,6 @@ app.use((req, res) => {
 });
 
 // Global Error Handler (must be last).
-app.use(errorHandler);
+app.use(errorMiddleware);
 
 module.exports = app;

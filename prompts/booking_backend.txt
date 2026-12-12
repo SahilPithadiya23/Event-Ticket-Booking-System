@@ -1,0 +1,1776 @@
+Project: Event ticket booking system
+Task: Booking backend
+
+Ai Link: https://chatgpt.com/share/6b1d3cfa-56a0-83ee-bb70-bc0e704d2fdc
+Ai Tool: chatgpt
+
+Ai Prompt: Implement the following module in my MERN Stack Event Ticket Booking System using SOLID principles and clean architecture.
+Provide complete working code with proper folder structure, Models, Repositories, Services, Controllers, Routes, and required middlewares.
+Follow TDD (RED → GREEN → REFACTOR) and explain the implementation step by step 
+Provide both Unit Tests and Integration Tests using Jest, Supertest, and MongoDB Memory Server, including test helpers and configurations.
+Add clear comments in every code file and ensure all code and tests work together without missing files.
+
+
+Ai Response: Booking Module – MERN Event Ticket Booking System
+We will implement the Booking Module using Node.js, Express.js, MongoDB, and Mongoose, following SOLID principles, Clean Architecture, and strict Test-Driven Development.
+
+The implementation will support exactly these four API endpoints:
+Method	Endpoint	Access
+POST	/api/events/:id/book	Authenticated user
+POST	/api/events/:id/add-seats	Admin only
+GET	/api/bookings/me	Authenticated user
+POST	/api/bookings/:id/cancel	Booking owner
+
+1. Booking module requirements
+The module will implement the following business rules:
+1. A user can book one or multiple tickets for an event.
+2. Ticket quantity must be a positive whole number.
+3. A user cannot book more tickets than the available seats.
+4. Past events cannot be booked.
+5. Booking automatically decreases the event's available seats.
+6. The booking stores the user, event, ticket quantity, total price, booking date, and status.
+7. Ticket price is stored as a snapshot so subsequent event price changes do not affect existing bookings.
+8. Only administrators can add seats to an event.
+9. Users can view their own bookings.
+10. Only the booking owner can cancel a booking.
+11. Cancellation is permitted only before the event starts.
+12. Cancellation restores the tickets to the event.
+13. Duplicate cancellation must be rejected.
+14. Booking creation and seat deduction must use MongoDB transactions to prevent overselling.
+TDD workflow:
+RED
+Write failing tests
+
+Write unit and integration tests before implementing the business logic.
+GREEN
+Implement functionality
+
+Write the minimum implementation required to pass the tests.
+REFACTOR
+Improve code quality
+
+Improve separation of responsibilities, readability, validation, and maintainability without breaking tests.
+2. Folder structure
+Follow the existing flat backend architecture. Do not create nested modules/booking folders.
+backend/
+│
+├── src/
+│   ├── config/
+│   │
+│   ├── models/
+│   │   ├── event.model.js          # Existing
+│   │   └── booking.model.js        # New
+│   │
+│   ├── repositories/
+│   │   ├── event.repository.js     # New
+│   │   └── booking.repository.js   # New
+│   │
+│   ├── services/
+│   │   └── booking.service.js
+│   │
+│   ├── controllers/
+│   │   └── booking.controller.js
+│   │
+│   ├── routes/
+│   │   └── booking.routes.js
+│   │
+│   ├── middlewares/
+│   │   ├── auth.middleware.js      # Existing
+│   │   └── error.middleware.js    # New, if not already present
+│   │
+│   ├── utils/
+│   │   └── AppError.js
+│   │
+│   ├── app.js                      # Existing, update
+│   └── server.js                   # Existing
+│
+├── tests/
+│   ├── helpers/
+│   │   └── createTestData.js
+│   │
+│   ├── unit/
+│   │   └── booking.service.test.js
+│   │
+│   ├── integration/
+│   │   └── booking.integration.test.js
+│   │
+│   └── setup.js
+│
+├── jest.config.js
+├── package.json
+└── .env
+
+
+Existing Event and Authentication modules
+The implementation uses the existing Event model with these fields:
+- _id
+- eventCode
+- ticketPrice
+- availableSeats
+- dateTime
+- isActive (when present)
+It also reuses the existing authentication middleware. The assumed interface is:
+const {
+    authenticate,
+    authorizeAdmin
+} = require("../middlewares/auth.middleware");
+
+
+authenticate must set req.user, with req.user.id or req.user._id and req.user.role.
+
+Do not replace your existing authentication implementation with a second JWT implementation.
+
+3. RED phase – Write tests first
+We will first create the test environment and write the tests. At this stage, the Booking implementation does not exist, so the tests are expected to fail.
+3.1 Install dependencies
+Run from the backend directory:
+npm install mongoose express
+npm install --save-dev jest supertest mongodb-memory-server
+
+
+We use MongoMemoryReplSet rather than a standalone in-memory MongoDB server because MongoDB transactions require a replica set.
+3.2 Update package.json
+Merge these scripts and dependencies into your existing package.json. Preserve your other project dependencies.
+
+{
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "nodemon src/server.js",
+    "test": "jest --runInBand",
+    "test:unit": "jest --runInBand tests/unit",
+    "test:integration": "jest --runInBand tests/integration",
+    "test:watch": "jest --watch"
+  },
+  "devDependencies": {
+    "jest": "^30.2.0",
+    "supertest": "^7.1.4",
+    "mongodb-memory-server": "^10.2.0"
+  }
+}
+
+
+
+Keep your existing mongoose, express, jsonwebtoken, and other dependencies in the dependencies section.
+3.3 Jest configuration
+File: jest.config.js
+
+module.exports = {
+    // Run tests in Node.js rather than a browser environment.
+    testEnvironment: "node",
+
+    // Discover unit and integration tests.
+    testMatch: [
+        "**/tests/**/*.test.js"
+    ],
+
+    // Initialize MongoDB before executing tests.
+    setupFilesAfterEnv: [
+        "<rootDir>/tests/setup.js"
+    ],
+
+    // Collect application coverage.
+    collectCoverageFrom: [
+        "src/**/*.js",
+        "!src/server.js",
+        "!src/config/**"
+    ],
+
+    // Keep output readable.
+    clearMocks: true,
+    restoreMocks: true
+};
+
+
+
+3.4 MongoDB test setup
+File: tests/setup.js
+
+const mongoose = require("mongoose");
+const { MongoMemoryReplSet } = require("mongodb-memory-server");
+
+let mongoServer;
+
+beforeAll(async () => {
+    // Transactions require MongoDB to run as a replica set.
+    mongoServer = await MongoMemoryReplSet.create({
+        replSet: {
+            count: 1,
+            storageEngine: "wiredTiger"
+        }
+    });
+
+    await mongoose.connect(mongoServer.getUri());
+
+    // Ensure database indexes are available before testing.
+    await Promise.all(
+        Object.values(mongoose.models).map(model => model.init())
+    );
+});
+
+afterEach(async () => {
+    // Keep each test independent by clearing collections.
+    const collections = mongoose.connection.collections;
+
+    for (const collection of Object.values(collections)) {
+        await collection.deleteMany({});
+    }
+});
+
+afterAll(async () => {
+    // Release database connections and stop the test server.
+    await mongoose.disconnect();
+
+    if (mongoServer) {
+        await mongoServer.stop();
+    }
+});
+
+
+
+3.5 Test helper
+File: tests/helpers/createTestData.js
+
+const mongoose = require("mongoose");
+const Event = require("../../src/models/event.model");
+
+// Create reusable event data for Booking tests.
+const createTestEvent = async (overrides = {}) => {
+    const defaultEvent = {
+        eventCode: `EVT${Date.now()}${Math.floor(Math.random() * 1000)}`,
+        ticketPrice: 500,
+        availableSeats: 100,
+        dateTime: new Date(Date.now() + 86400000),
+        isActive: true
+    };
+
+    return Event.create({
+        ...defaultEvent,
+        ...overrides
+    });
+};
+
+// Generate consistent authenticated user identities.
+const createTestUser = (overrides = {}) => ({
+    id: new mongoose.Types.ObjectId().toString(),
+    role: "user",
+    ...overrides
+});
+
+module.exports = {
+    createTestEvent,
+    createTestUser
+};
+
+
+
+3.6 Unit tests
+These tests focus on business logic without depending on HTTP requests.
+
+File: tests/unit/booking.service.test.js
+
+const BookingService = require("../../src/services/booking.service");
+const AppError = require("../../src/utils/AppError");
+
+describe("BookingService Unit Tests", () => {
+    let bookingRepository;
+    let eventRepository;
+    let bookingService;
+
+    const userId = "user123";
+    const eventId = "event123";
+    const bookingId = "booking123";
+
+    const validEvent = {
+        _id: eventId,
+        ticketPrice: 500,
+        availableSeats: 100,
+        dateTime: new Date(Date.now() + 86400000),
+        isActive: true
+    };
+
+    beforeEach(() => {
+        // Mock repositories to isolate service business logic.
+        bookingRepository = {
+            create: jest.fn(),
+            findByUser: jest.fn(),
+            findById: jest.fn(),
+            cancel: jest.fn()
+        };
+
+        eventRepository = {
+            findById: jest.fn(),
+            reserveSeats: jest.fn(),
+            addSeats: jest.fn(),
+            restoreSeats: jest.fn()
+        };
+
+        // Execute transaction callbacks immediately in unit tests.
+        const sessionFactory = jest.fn().mockResolvedValue({
+            withTransaction: async callback => callback(),
+            endSession: jest.fn().mockResolvedValue(undefined)
+        });
+
+        bookingService = new BookingService({
+            bookingRepository,
+            eventRepository,
+            sessionFactory
+        });
+    });
+
+    describe("createBooking()", () => {
+        test("should create booking successfully", async () => {
+            eventRepository.findById.mockResolvedValue(validEvent);
+            eventRepository.reserveSeats.mockResolvedValue({
+                ...validEvent,
+                availableSeats: 98
+            });
+
+            bookingRepository.create.mockResolvedValue({
+                user: userId,
+                event: eventId,
+                tickets: 2,
+                ticketPrice: 500,
+                totalPrice: 1000,
+                status: "confirmed"
+            });
+
+            const result = await bookingService.createBooking(
+                eventId,
+                userId,
+                2
+            );
+
+            expect(result.totalPrice).toBe(1000);
+            expect(result.tickets).toBe(2);
+
+            expect(eventRepository.reserveSeats)
+                .toHaveBeenCalledWith(eventId, 2, expect.anything());
+
+            expect(bookingRepository.create).toHaveBeenCalled();
+        });
+
+        test("should reject zero tickets", async () => {
+            await expect(
+                bookingService.createBooking(eventId, userId, 0)
+            ).rejects.toThrow(AppError);
+        });
+
+        test("should reject decimal ticket quantity", async () => {
+            await expect(
+                bookingService.createBooking(eventId, userId, 2.5)
+            ).rejects.toThrow(AppError);
+        });
+
+        test("should reject booking for missing event", async () => {
+            eventRepository.findById.mockResolvedValue(null);
+
+            await expect(
+                bookingService.createBooking(eventId, userId, 2)
+            ).rejects.toThrow("Event not found");
+        });
+
+        test("should reject past events", async () => {
+            eventRepository.findById.mockResolvedValue({
+                ...validEvent,
+                dateTime: new Date(Date.now() - 86400000)
+            });
+
+            await expect(
+                bookingService.createBooking(eventId, userId, 2)
+            ).rejects.toThrow("Cannot book a past event");
+        });
+
+        test("should reject inactive events", async () => {
+            eventRepository.findById.mockResolvedValue({
+                ...validEvent,
+                isActive: false
+            });
+
+            await expect(
+                bookingService.createBooking(eventId, userId, 2)
+            ).rejects.toThrow("Event is not available");
+        });
+
+        test("should reject insufficient seats", async () => {
+            eventRepository.findById.mockResolvedValue({
+                ...validEvent,
+                availableSeats: 1
+            });
+
+            await expect(
+                bookingService.createBooking(eventId, userId, 2)
+            ).rejects.toThrow("Not enough seats available");
+        });
+    });
+
+    describe("addSeats()", () => {
+        test("should add seats successfully", async () => {
+            eventRepository.findById.mockResolvedValue(validEvent);
+
+            eventRepository.addSeats.mockResolvedValue({
+                ...validEvent,
+                availableSeats: 150
+            });
+
+            const result = await bookingService.addSeats(eventId, 50);
+
+            expect(result.availableSeats).toBe(150);
+            expect(eventRepository.addSeats)
+                .toHaveBeenCalledWith(eventId, 50);
+        });
+
+        test("should reject invalid seat quantity", async () => {
+            await expect(
+                bookingService.addSeats(eventId, 0)
+            ).rejects.toThrow(AppError);
+        });
+    });
+
+    describe("getMyBookings()", () => {
+        test("should return bookings belonging to user", async () => {
+            bookingRepository.findByUser.mockResolvedValue([
+                { user: userId, tickets: 2 }
+            ]);
+
+            const result = await bookingService.getMyBookings(userId);
+
+            expect(result).toHaveLength(1);
+            expect(bookingRepository.findByUser)
+                .toHaveBeenCalledWith(userId);
+        });
+    });
+
+    describe("cancelBooking()", () => {
+        test("should cancel booking successfully", async () => {
+            const booking = {
+                _id: bookingId,
+                user: userId,
+                event: eventId,
+                tickets: 2,
+                status: "confirmed"
+            };
+
+            bookingRepository.findById.mockResolvedValue(booking);
+
+            eventRepository.findById.mockResolvedValue(validEvent);
+
+            bookingRepository.cancel.mockResolvedValue({
+                ...booking,
+                status: "cancelled"
+            });
+
+            eventRepository.restoreSeats.mockResolvedValue(validEvent);
+
+            const result = await bookingService.cancelBooking(
+                bookingId,
+                userId
+            );
+
+            expect(result.status).toBe("cancelled");
+
+            expect(eventRepository.restoreSeats)
+                .toHaveBeenCalledWith(eventId, 2, expect.anything());
+        });
+
+        test("should reject booking owned by another user", async () => {
+            bookingRepository.findById.mockResolvedValue({
+                _id: bookingId,
+                user: "anotherUser",
+                event: eventId,
+                tickets: 2,
+                status: "confirmed"
+            });
+
+            await expect(
+                bookingService.cancelBooking(bookingId, userId)
+            ).rejects.toThrow("You cannot cancel this booking");
+        });
+
+        test("should reject duplicate cancellation", async () => {
+            bookingRepository.findById.mockResolvedValue({
+                _id: bookingId,
+                user: userId,
+                event: eventId,
+                tickets: 2,
+                status: "cancelled"
+            });
+
+            await expect(
+                bookingService.cancelBooking(bookingId, userId)
+            ).rejects.toThrow("Booking already cancelled");
+        });
+
+        test("should reject cancellation after event starts", async () => {
+            bookingRepository.findById.mockResolvedValue({
+                _id: bookingId,
+                user: userId,
+                event: eventId,
+                tickets: 2,
+                status: "confirmed"
+            });
+
+            eventRepository.findById.mockResolvedValue({
+                ...validEvent,
+                dateTime: new Date(Date.now() - 1000)
+            });
+
+            await expect(
+                bookingService.cancelBooking(bookingId, userId)
+            ).rejects.toThrow("Cancellation is not allowed after event starts");
+        });
+    });
+});
+
+
+
+3.7 Integration tests
+Integration tests verify the complete flow:
+
+HTTP Request → Authentication → Route → Controller → Service → Repository → MongoDB
+
+File: tests/integration/booking.integration.test.js
+
+const request = require("supertest");
+const mongoose = require("mongoose");
+
+// Mock authentication while testing the actual API and database.
+jest.mock("../../src/middlewares/auth.middleware", () => ({
+    authenticate: (req, res, next) => {
+        req.user = {
+            id: req.headers["x-user-id"] || "test-user",
+            role: req.headers["x-role"] || "user"
+        };
+        next();
+    },
+
+    authorizeAdmin: (req, res, next) => {
+        if (req.user.role !== "admin") {
+            return res.status(403).json({
+                success: false,
+                message: "Admin access required"
+            });
+        }
+        next();
+    }
+}));
+
+const app = require("../../src/app");
+const Event = require("../../src/models/event.model");
+const Booking = require("../../src/models/booking.model");
+
+const {
+    createTestEvent,
+    createTestUser
+} = require("../helpers/createTestData");
+
+describe("Booking API Integration Tests", () => {
+    let user;
+    let admin;
+    let event;
+
+    beforeEach(async () => {
+        user = createTestUser();
+        admin = createTestUser({ role: "admin" });
+
+        event = await createTestEvent();
+    });
+
+    describe("POST /api/events/:id/book", () => {
+        test("should book tickets and decrease available seats", async () => {
+            const response = await request(app)
+                .post(`/api/events/${event._id}/book`)
+                .set("x-user-id", user.id)
+                .send({ tickets: 2 });
+
+            expect(response.status).toBe(201);
+            expect(response.body.success).toBe(true);
+            expect(response.body.data.tickets).toBe(2);
+            expect(response.body.data.totalPrice).toBe(1000);
+
+            const updatedEvent = await Event.findById(event._id);
+
+            expect(updatedEvent.availableSeats).toBe(98);
+        });
+
+        test("should reject zero tickets", async () => {
+            const response = await request(app)
+                .post(`/api/events/${event._id}/book`)
+                .set("x-user-id", user.id)
+                .send({ tickets: 0 });
+
+            expect(response.status).toBe(400);
+        });
+
+        test("should reject booking beyond available seats", async () => {
+            const response = await request(app)
+                .post(`/api/events/${event._id}/book`)
+                .set("x-user-id", user.id)
+                .send({ tickets: 101 });
+
+            expect(response.status).toBe(400);
+
+            const updatedEvent = await Event.findById(event._id);
+            expect(updatedEvent.availableSeats).toBe(100);
+        });
+
+        test("should reject past event booking", async () => {
+            await Event.findByIdAndUpdate(event._id, {
+                dateTime: new Date(Date.now() - 86400000)
+            });
+
+            const response = await request(app)
+                .post(`/api/events/${event._id}/book`)
+                .set("x-user-id", user.id)
+                .send({ tickets: 2 });
+
+            expect(response.status).toBe(400);
+        });
+
+        test("should reject invalid event ID", async () => {
+            const response = await request(app)
+                .post("/api/events/invalid-id/book")
+                .set("x-user-id", user.id)
+                .send({ tickets: 2 });
+
+            expect(response.status).toBe(400);
+        });
+    });
+
+    describe("POST /api/events/:id/add-seats", () => {
+        test("admin should successfully add seats", async () => {
+            const response = await request(app)
+                .post(`/api/events/${event._id}/add-seats`)
+                .set("x-user-id", admin.id)
+                .set("x-role", "admin")
+                .send({ seats: 50 });
+
+            expect(response.status).toBe(200);
+            expect(response.body.data.availableSeats).toBe(150);
+        });
+
+        test("normal user should not add seats", async () => {
+            const response = await request(app)
+                .post(`/api/events/${event._id}/add-seats`)
+                .set("x-user-id", user.id)
+                .send({ seats: 50 });
+
+            expect(response.status).toBe(403);
+        });
+    });
+
+    describe("GET /api/bookings/me", () => {
+        test("should return only current user's bookings", async () => {
+            await Booking.create({
+                user: new mongoose.Types.ObjectId(user.id),
+                event: event._id,
+                tickets: 2,
+                ticketPrice: 500,
+                totalPrice: 1000,
+                status: "confirmed"
+            });
+
+            const response = await request(app)
+                .get("/api/bookings/me")
+                .set("x-user-id", user.id);
+
+            expect(response.status).toBe(200);
+            expect(response.body.data).toHaveLength(1);
+        });
+    });
+
+    describe("POST /api/bookings/:id/cancel", () => {
+        test("should cancel booking and restore seats", async () => {
+            const booking = await Booking.create({
+                user: new mongoose.Types.ObjectId(user.id),
+                event: event._id,
+                tickets: 2,
+                ticketPrice: 500,
+                totalPrice: 1000,
+                status: "confirmed"
+            });
+
+            // Simulate seats already reserved by this booking.
+            await Event.findByIdAndUpdate(event._id, {
+                $inc: { availableSeats: -2 }
+            });
+
+            const response = await request(app)
+                .post(`/api/bookings/${booking._id}/cancel`)
+                .set("x-user-id", user.id);
+
+            expect(response.status).toBe(200);
+            expect(response.body.data.status).toBe("cancelled");
+
+            const updatedEvent = await Event.findById(event._id);
+            expect(updatedEvent.availableSeats).toBe(100);
+        });
+
+        test("should reject cancellation by another user", async () => {
+            const booking = await Booking.create({
+                user: new mongoose.Types.ObjectId(user.id),
+                event: event._id,
+                tickets: 2,
+                ticketPrice: 500,
+                totalPrice: 1000,
+                status: "confirmed"
+            });
+
+            const response = await request(app)
+                .post(`/api/bookings/${booking._id}/cancel`)
+                .set("x-user-id", admin.id);
+
+            expect(response.status).toBe(403);
+        });
+
+        test("should reject duplicate cancellation", async () => {
+            const booking = await Booking.create({
+                user: new mongoose.Types.ObjectId(user.id),
+                event: event._id,
+                tickets: 2,
+                ticketPrice: 500,
+                totalPrice: 1000,
+                status: "cancelled"
+            });
+
+            const response = await request(app)
+                .post(`/api/bookings/${booking._id}/cancel`)
+                .set("x-user-id", user.id);
+
+            expect(response.status).toBe(400);
+        });
+    });
+});
+
+
+
+Run the tests now:
+npm run test:unit
+npm run test:integration
+
+
+RED phase
+ The tests should initially fail because the Booking model, repositories, service, controller, and routes have not yet been implemented.
+
+4. GREEN phase – Implement Booking functionality
+Now we create the actual implementation to make the tests pass.
+4.1 AppError utility
+File: src/utils/AppError.js
+
+class AppError extends Error {
+    constructor(message, statusCode = 500) {
+        super(message);
+
+        // Store the HTTP status associated with this application error.
+        this.statusCode = statusCode;
+        this.isOperational = true;
+
+        Error.captureStackTrace(this, this.constructor);
+    }
+}
+
+module.exports = AppError;
+
+
+
+This class provides consistent application errors instead of returning HTTP responses directly from services.
+4.2 Booking model
+File: src/models/booking.model.js
+
+const mongoose = require("mongoose");
+
+const bookingSchema = new mongoose.Schema(
+    {
+        // Reference to the user who created the booking.
+        user: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "User",
+            required: true,
+            index: true
+        },
+
+        // Reference to the booked event.
+        event: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "Event",
+            required: true,
+            index: true
+        },
+
+        // Number of tickets purchased.
+        tickets: {
+            type: Number,
+            required: true,
+            min: 1,
+            validate: {
+                validator: Number.isInteger,
+                message: "Ticket quantity must be a whole number"
+            }
+        },
+
+        // Preserve the ticket price at the time of booking.
+        ticketPrice: {
+            type: Number,
+            required: true,
+            min: 0
+        },
+
+        // Total booking amount at the time of purchase.
+        totalPrice: {
+            type: Number,
+            required: true,
+            min: 0
+        },
+
+        // Record when the booking was created.
+        bookedAt: {
+            type: Date,
+            default: Date.now
+        },
+
+        // Track the booking lifecycle.
+        status: {
+            type: String,
+            enum: ["confirmed", "cancelled"],
+            default: "confirmed"
+        }
+    },
+    {
+        timestamps: true,
+        versionKey: false
+    }
+);
+
+// Index frequently queried user bookings.
+bookingSchema.index({
+    user: 1,
+    bookedAt: -1
+});
+
+module.exports = mongoose.model("Booking", bookingSchema);
+
+
+
+Why store ticketPrice separately?
+
+Suppose a customer books two tickets when the price is ₹500.
+- Original booking: ₹500 × 2 = ₹1,000.
+- Administrator subsequently changes event price to ₹700.
+- Existing booking must still display ₹1,000.
+Therefore, we store the ticket price snapshot.
+4.3 Event repository
+File: src/repositories/event.repository.js
+
+const Event = require("../models/event.model");
+
+class EventRepository {
+    // Find an event using its MongoDB ID.
+    async findById(eventId, session = null) {
+        let query = Event.findById(eventId);
+
+        if (session) {
+            query = query.session(session);
+        }
+
+        return query;
+    }
+
+    // Atomically reserve seats to prevent overselling.
+    async reserveSeats(eventId, tickets, session) {
+        return Event.findOneAndUpdate(
+            {
+                _id: eventId,
+                availableSeats: { $gte: tickets },
+                dateTime: { $gt: new Date() },
+                isActive: { $ne: false }
+            },
+            {
+                $inc: {
+                    availableSeats: -tickets
+                }
+            },
+            {
+                new: true,
+                session,
+                runValidators: true
+            }
+        );
+    }
+
+    // Add seats to an existing event.
+    async addSeats(eventId, seats) {
+        return Event.findByIdAndUpdate(
+            eventId,
+            {
+                $inc: {
+                    availableSeats: seats
+                }
+            },
+            {
+                new: true,
+                runValidators: true
+            }
+        );
+    }
+
+    // Restore seats after a successful cancellation.
+    async restoreSeats(eventId, tickets, session) {
+        return Event.findByIdAndUpdate(
+            eventId,
+            {
+                $inc: {
+                    availableSeats: tickets
+                }
+            },
+            {
+                new: true,
+                session,
+                runValidators: true
+            }
+        );
+    }
+}
+
+module.exports = EventRepository;
+
+
+
+Important: reserveSeats() uses a conditional atomic database update. Two customers cannot both reserve the same last available seats successfully.
+4.4 Booking repository
+File: src/repositories/booking.repository.js
+
+const Booking = require("../models/booking.model");
+
+class BookingRepository {
+    // Create a booking within the supplied transaction.
+    async create(bookingData, session) {
+        const [booking] = await Booking.create(
+            [bookingData],
+            { session }
+        );
+
+        return booking;
+    }
+
+    // Return bookings belonging only to the requested user.
+    async findByUser(userId) {
+        return Booking.find({ user: userId })
+            .populate("event", "eventCode dateTime ticketPrice")
+            .sort({ bookedAt: -1 });
+    }
+
+    // Retrieve one booking within an optional transaction.
+    async findById(bookingId, session = null) {
+        let query = Booking.findById(bookingId);
+
+        if (session) {
+            query = query.session(session);
+        }
+
+        return query;
+    }
+
+    // Update only a confirmed booking.
+    // This conditional update also protects against duplicate cancellation.
+    async cancel(bookingId, session) {
+        return Booking.findOneAndUpdate(
+            {
+                _id: bookingId,
+                status: "confirmed"
+            },
+            {
+                $set: {
+                    status: "cancelled"
+                }
+            },
+            {
+                new: true,
+                session,
+                runValidators: true
+            }
+        );
+    }
+}
+
+module.exports = BookingRepository;
+
+
+
+The repository is responsible only for database operations. It does not decide whether cancellation is allowed or whether a user owns a booking.
+4.5 Booking service
+This is the most important file.
+
+The service contains business rules and coordinates repositories. It also handles MongoDB transactions.
+
+File: src/services/booking.service.js
+
+const mongoose = require("mongoose");
+
+const AppError = require("../utils/AppError");
+
+class BookingService {
+    constructor({
+        bookingRepository,
+        eventRepository,
+        sessionFactory = () => mongoose.startSession()
+    }) {
+        // Inject dependencies rather than creating repositories here.
+        this.bookingRepository = bookingRepository;
+        this.eventRepository = eventRepository;
+        this.sessionFactory = sessionFactory;
+    }
+
+    // Validate positive whole-number quantities.
+    validateQuantity(quantity, fieldName) {
+        if (
+            !Number.isInteger(quantity) ||
+            quantity <= 0
+        ) {
+            throw new AppError(
+                `${fieldName} must be a positive whole number`,
+                400
+            );
+        }
+    }
+
+    // Create a new booking using a MongoDB transaction.
+    async createBooking(eventId, userId, tickets) {
+        this.validateQuantity(tickets, "Tickets");
+
+        const session = await this.sessionFactory();
+
+        try {
+            let createdBooking;
+
+            await session.withTransaction(async () => {
+                // Verify that the requested event exists.
+                const event = await this.eventRepository.findById(
+                    eventId,
+                    session
+                );
+
+                if (!event) {
+                    throw new AppError("Event not found", 404);
+                }
+
+                // Prevent booking for past events.
+                if (new Date(event.dateTime) <= new Date()) {
+                    throw new AppError(
+                        "Cannot book a past event",
+                        400
+                    );
+                }
+
+                // Prevent booking inactive events.
+                if (event.isActive === false) {
+                    throw new AppError(
+                        "Event is not available",
+                        400
+                    );
+                }
+
+                // Check available seats before attempting reservation.
+                if (event.availableSeats < tickets) {
+                    throw new AppError(
+                        "Not enough seats available",
+                        400
+                    );
+                }
+
+                // Atomically decrease available seats.
+                const updatedEvent =
+                    await this.eventRepository.reserveSeats(
+                        eventId,
+                        tickets,
+                        session
+                    );
+
+                // A null result means seats changed or became unavailable.
+                if (!updatedEvent) {
+                    throw new AppError(
+                        "Not enough seats available",
+                        400
+                    );
+                }
+
+                // Calculate the total using the original event price.
+                const ticketPrice = event.ticketPrice;
+                const totalPrice = ticketPrice * tickets;
+
+                // Save booking in the same transaction.
+                createdBooking =
+                    await this.bookingRepository.create(
+                        {
+                            user: userId,
+                            event: eventId,
+                            tickets,
+                            ticketPrice,
+                            totalPrice,
+                            bookedAt: new Date(),
+                            status: "confirmed"
+                        },
+                        session
+                    );
+            });
+
+            return createdBooking;
+        } finally {
+            // Always release the database session.
+            await session.endSession();
+        }
+    }
+
+    // Administrators can increase event seat availability.
+    async addSeats(eventId, seats) {
+        this.validateQuantity(seats, "Seats");
+
+        const event = await this.eventRepository.findById(eventId);
+
+        if (!event) {
+            throw new AppError("Event not found", 404);
+        }
+
+        const updatedEvent = await this.eventRepository.addSeats(
+            eventId,
+            seats
+        );
+
+        if (!updatedEvent) {
+            throw new AppError("Unable to update event seats", 400);
+        }
+
+        return updatedEvent;
+    }
+
+    // Retrieve bookings for the authenticated user.
+    async getMyBookings(userId) {
+        return this.bookingRepository.findByUser(userId);
+    }
+
+    // Cancel a booking and restore seats transactionally.
+    async cancelBooking(bookingId, userId) {
+        const session = await this.sessionFactory();
+
+        try {
+            let cancelledBooking;
+
+            await session.withTransaction(async () => {
+                const booking = await this.bookingRepository.findById(
+                    bookingId,
+                    session
+                );
+
+                if (!booking) {
+                    throw new AppError("Booking not found", 404);
+                }
+
+                // Only the booking owner can cancel it.
+                if (booking.user.toString() !== userId.toString()) {
+                    throw new AppError(
+                        "You cannot cancel this booking",
+                        403
+                    );
+                }
+
+                // Prevent duplicate cancellation.
+                if (booking.status === "cancelled") {
+                    throw new AppError(
+                        "Booking already cancelled",
+                        400
+                    );
+                }
+
+                const event = await this.eventRepository.findById(
+                    booking.event,
+                    session
+                );
+
+                if (!event) {
+                    throw new AppError("Event not found", 404);
+                }
+
+                // Cancellation is allowed only before the event begins.
+                if (new Date(event.dateTime) <= new Date()) {
+                    throw new AppError(
+                        "Cancellation is not allowed after event starts",
+                        400
+                    );
+                }
+
+                // Update the booking only if it remains confirmed.
+                cancelledBooking =
+                    await this.bookingRepository.cancel(
+                        bookingId,
+                        session
+                    );
+
+                if (!cancelledBooking) {
+                    throw new AppError(
+                        "Booking already cancelled",
+                        400
+                    );
+                }
+
+                // Restore seats within the same transaction.
+                const restoredEvent =
+                    await this.eventRepository.restoreSeats(
+                        booking.event,
+                        booking.tickets,
+                        session
+                    );
+
+                if (!restoredEvent) {
+                    throw new AppError(
+                        "Unable to restore event seats",
+                        400
+                    );
+                }
+            });
+
+            return cancelledBooking;
+        } finally {
+            await session.endSession();
+        }
+    }
+}
+
+module.exports = BookingService;
+
+
+
+Understanding the transaction
+Consider a customer booking two tickets.
+Initial event
+100 seats
+
+Booking request
+
+2 tickets
+
+Event seat update
+
+−2 seats
+
+Booking database record
+Created
+
+
+Final event
+98 seats
+Both operations commit together.
+
+If booking creation fails after seats have been reserved, MongoDB rolls back the seat deduction as well.
+
+This is important for preventing inconsistent booking records and overselling.
+4.6 Booking controller
+File: src/controllers/booking.controller.js
+
+class BookingController {
+    constructor(bookingService) {
+        // Inject the service to keep HTTP handling separate from business logic.
+        this.bookingService = bookingService;
+    }
+
+    // POST /api/events/:id/book
+    bookTickets = async (req, res, next) => {
+        try {
+            const userId = req.user.id || req.user._id;
+
+            const booking = await this.bookingService.createBooking(
+                req.params.id,
+                userId,
+                req.body.tickets
+            );
+
+            return res.status(201).json({
+                success: true,
+                message: "Tickets booked successfully",
+                data: booking
+            });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    // POST /api/events/:id/add-seats
+    addSeats = async (req, res, next) => {
+        try {
+            const event = await this.bookingService.addSeats(
+                req.params.id,
+                req.body.seats
+            );
+
+            return res.status(200).json({
+                success: true,
+                message: "Seats added successfully",
+                data: event
+            });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    // GET /api/bookings/me
+    getMyBookings = async (req, res, next) => {
+        try {
+            const userId = req.user.id || req.user._id;
+
+            const bookings = await this.bookingService.getMyBookings(
+                userId
+            );
+
+            return res.status(200).json({
+                success: true,
+                count: bookings.length,
+                data: bookings
+            });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    // POST /api/bookings/:id/cancel
+    cancelBooking = async (req, res, next) => {
+        try {
+            const userId = req.user.id || req.user._id;
+
+            const booking = await this.bookingService.cancelBooking(
+                req.params.id,
+                userId
+            );
+
+            return res.status(200).json({
+                success: true,
+                message: "Booking cancelled successfully",
+                data: booking
+            });
+        } catch (error) {
+            next(error);
+        }
+    };
+}
+
+module.exports = BookingController;
+
+
+
+4.7 Dependency injection and Booking routes
+We will instantiate the repositories, service, and controller in the route composition layer. This keeps the service independent of Express.
+
+File: src/routes/booking.routes.js
+
+const express = require("express");
+
+const BookingRepository = require("../repositories/booking.repository");
+const EventRepository = require("../repositories/event.repository");
+
+const BookingService = require("../services/booking.service");
+const BookingController = require("../controllers/booking.controller");
+
+const {
+    authenticate,
+    authorizeAdmin
+} = require("../middlewares/auth.middleware");
+
+const router = express.Router();
+
+// Build dependencies once when the routes are initialized.
+const bookingRepository = new BookingRepository();
+const eventRepository = new EventRepository();
+
+const bookingService = new BookingService({
+    bookingRepository,
+    eventRepository
+});
+
+const bookingController = new BookingController(bookingService);
+
+// Booking an event requires authentication.
+router.post(
+    "/events/:id/book",
+    authenticate,
+    bookingController.bookTickets
+);
+
+// Only administrators can add seats.
+router.post(
+    "/events/:id/add-seats",
+    authenticate,
+    authorizeAdmin,
+    bookingController.addSeats
+);
+
+// Return the authenticated user's bookings.
+router.get(
+    "/bookings/me",
+    authenticate,
+    bookingController.getMyBookings
+);
+
+// Only authenticated booking owners can cancel.
+router.post(
+    "/bookings/:id/cancel",
+    authenticate,
+    bookingController.cancelBooking
+);
+
+module.exports = router;
+
+
+
+Important route mounting detail: These four routes are mounted directly in this router. Do not mount the same endpoints under /api/events or /api/bookings separately, or you will duplicate their prefixes.
+4.8 Error handling middleware
+If your project already has a centralized error middleware, keep it and adapt it to this interface rather than creating a duplicate.
+
+File: src/middlewares/error.middleware.js
+
+const errorMiddleware = (err, req, res, next) => {
+    // Log unexpected server errors for debugging.
+    if (!err.isOperational) {
+        console.error(err);
+    }
+
+    const statusCode = err.statusCode || 500;
+
+    return res.status(statusCode).json({
+        success: false,
+        message: err.message || "Internal Server Error"
+    });
+};
+
+module.exports = errorMiddleware;
+
+
+
+4.9 Update app.js
+Preserve your existing authentication and event route registrations.
+
+File: src/app.js
+
+Add the following Booking route registration and error middleware to your existing Express application:
+
+const express = require("express");
+
+const bookingRoutes = require("./routes/booking.routes");
+const errorMiddleware = require("./middlewares/error.middleware");
+
+const app = express();
+
+// Parse incoming JSON request bodies.
+app.use(express.json());
+
+// Keep your existing route registrations here.
+// For example:
+// app.use("/api/auth", authRoutes);
+// app.use("/api/events", eventRoutes);
+
+// Booking router contains both /events and /bookings endpoints.
+app.use("/api", bookingRoutes);
+
+// Register error handling after all application routes.
+app.use(errorMiddleware);
+
+module.exports = app;
+
+
+
+If you already have an app.js with other routes, add these registrations instead of replacing the entire file.
+5. REFACTOR phase – Improve reliability
+The basic implementation is now separated into models, repositories, services, controllers, and routes. We should also strengthen concurrency handling and make sure the tests cover the most important failure scenarios.
+5.1 Add concurrency integration test
+Add this test inside the POST /api/events/:id/book integration test section.
+test("should prevent overselling during concurrent bookings", async () => {
+    // Only one seat is available.
+    await Event.findByIdAndUpdate(event._id, {
+        availableSeats: 1
+    });
+
+    // Two different customers attempt to book simultaneously.
+    const responses = await Promise.all([
+        request(app)
+            .post(`/api/events/${event._id}/book`)
+            .set("x-user-id", user.id)
+            .send({ tickets: 1 }),
+
+        request(app)
+            .post(`/api/events/${event._id}/book`)
+            .set("x-user-id", admin.id)
+            .send({ tickets: 1 })
+    ]);
+
+    // Exactly one request should succeed.
+    const successfulBookings = responses.filter(
+        response => response.status === 201
+    );
+
+    expect(successfulBookings).toHaveLength(1);
+
+    // The other request must fail.
+    expect(
+        responses.some(response => response.status === 400)
+    ).toBe(true);
+
+    // Available seats must never become negative.
+    const updatedEvent = await Event.findById(event._id);
+
+    expect(updatedEvent.availableSeats).toBe(0);
+
+    // Exactly one booking must exist.
+    const bookings = await Booking.find({ event: event._id });
+
+    expect(bookings).toHaveLength(1);
+});
+
+
+This test checks that simultaneous booking requests cannot sell the same seat twice.
+5.2 Add cancellation rollback integration test
+Add this test inside the cancellation section.
+test("should not restore seats if cancellation fails", async () => {
+    const booking = await Booking.create({
+        user: new mongoose.Types.ObjectId(user.id),
+        event: event._id,
+        tickets: 2,
+        ticketPrice: 500,
+        totalPrice: 1000,
+        status: "confirmed"
+    });
+
+    // Simulate the original reservation.
+    await Event.findByIdAndUpdate(event._id, {
+        $inc: { availableSeats: -2 }
+    });
+
+    // Make the event start time past.
+    await Event.findByIdAndUpdate(event._id, {
+        dateTime: new Date(Date.now() - 1000)
+    });
+
+    const response = await request(app)
+        .post(`/api/bookings/${booking._id}/cancel`)
+        .set("x-user-id", user.id);
+
+    expect(response.status).toBe(400);
+
+    // Booking must remain confirmed.
+    const updatedBooking = await Booking.findById(booking._id);
+
+    expect(updatedBooking.status).toBe("confirmed");
+
+    // Seats must remain unchanged.
+    const updatedEvent = await Event.findById(event._id);
+
+    expect(updatedEvent.availableSeats).toBe(98);
+});
+
+
+5.3 Important implementation considerations
+A few details are particularly important for production reliability:
+- MongoDB transactions must run on a replica set. The integration tests above use MongoMemoryReplSet.
+- reserveSeats() must remain an atomic conditional update. Do not replace it with a normal read followed by a separate decrement.
+- Booking cancellation must update the booking and restore seats inside the same transaction.
+- withTransaction() can retry operations after transient transaction errors. Therefore, keep transaction callbacks free of external side effects such as sending emails.
+- The event model should have availableSeats configured as a non-negative integer.
+- The booking model uses an ObjectId reference to the existing User model. Adapt the ref if your user model has a different registered model name.
+
+6. API documentation and examples
+Here are the four endpoints with their request and response formats.
+API 1: Book event tickets
+POST
+ /api/events/:id/book
+
+Request headers
+Authorization: Bearer YOUR_JWT_TOKEN
+Content-Type: application/json
+
+
+Request body
+{
+    "tickets": 2
+}
+
+
+Successful response – 201 Created
+{
+    "success": true,
+    "message": "Tickets booked successfully",
+    "data": {
+        "user": "USER_OBJECT_ID",
+        "event": "EVENT_OBJECT_ID",
+        "tickets": 2,
+        "ticketPrice": 500,
+        "totalPrice": 1000,
+        "status": "confirmed"
+    }
+}
+
+
+The event's availableSeats decreases automatically.
+API 2: Add event seats
+POST
+ /api/events/:id/add-seats
+Admin only
+Request body
+{
+    "seats": 50
+}
+
+
+Successful response – 200 OK
+{
+    "success": true,
+    "message": "Seats added successfully",
+    "data": {
+        "availableSeats": 150
+    }
+}
+
+
+Normal users receive HTTP 403.
+API 3: Get my bookings
+GET
+ /api/bookings/me
+
+Request headers
+Authorization: Bearer YOUR_JWT_TOKEN
+
+
+Successful response – 200 OK
+{
+    "success": true,
+    "count": 1,
+    "data": [
+        {
+            "tickets": 2,
+            "ticketPrice": 500,
+            "totalPrice": 1000,
+            "status": "confirmed"
+        }
+    ]
+}
+
+
+The service retrieves bookings using the authenticated user's ID. Users cannot retrieve another user's bookings through this endpoint.
+API 4: Cancel booking
+POST
+ /api/bookings/:id/cancel
+
+Request headers
+Authorization: Bearer YOUR_JWT_TOKEN
+
+
+No request body is required.
+
+Successful response – 200 OK
+{
+    "success": true,
+    "message": "Booking cancelled successfully",
+    "data": {
+        "status": "cancelled",
+        "tickets": 2,
+        "totalPrice": 1000
+    }
+}
+
+
+The event's available seats are restored automatically.
+
+7. Final error-handling improvement
+One important correction: Mongoose throws a CastError when an invalid MongoDB ID is supplied. Our integration test expects HTTP 400, so update the error middleware to handle these errors correctly.
+
+Updated src/middlewares/error.middleware.js
+
+const errorMiddleware = (err, req, res, next) => {
+    let statusCode = err.statusCode || 500;
+    let message = err.message || "Internal Server Error";
+
+    // Handle invalid MongoDB ObjectIds.
+    if (err.name === "CastError") {
+        statusCode = 400;
+        message = "Invalid resource ID";
+    }
+
+    // Handle Mongoose validation failures.
+    if (err.name === "ValidationError") {
+        statusCode = 400;
+        message = err.message;
+    }
+
+    // Handle MongoDB duplicate-key errors.
+    if (err.code === 11000) {
+        statusCode = 409;
+        message = "Duplicate resource value";
+    }
+
+    // Log unexpected server errors.
+    if (statusCode >= 500) {
+        console.error(err);
+    }
+
+    return res.status(statusCode).json({
+        success: false,
+        message
+    });
+};
+
+module.exports = errorMiddleware;
+
+
+
+8. Run the project
+From your backend terminal:
+
+Step 1 – Install dependencies
+npm install
+
+
+Step 2 – Run unit tests
+npm run test:unit
+
+
+Step 3 – Run integration tests
+npm run test:integration
+
+
+Step 4 – Run all tests
+npm test
+
+
+Step 5 – Start the development server
+npm run dev
+
+
+Your .env should retain the existing MongoDB connection configuration. For local development, use your existing MongoDB URI.
+
+For testing, MongoDB Memory Server creates its own temporary replica set, so the integration tests do not require your normal MongoDB database.
+9. SOLID principles followed
+Principle	Implementation
+Single Responsibility	Each class has one responsibility.
+Open/Closed	Business rules can be extended without putting database logic into controllers.
+Liskov Substitution	No unnecessary inheritance is introduced.
+Interface Segregation	Repositories expose focused database operations.
+Dependency Inversion	BookingService receives repositories through dependency injection.
+
+10. Final implementation checklist
+Implementation progress
+0/13
+
+
+
+[ ] Booking model created
+[ ] Event repository created
+[ ] Booking repository created
+[ ] Booking service implemented
+[ ] Booking controller implemented
+[ ] Four API routes registered
+[ ] Authentication and admin authorization integrated
+[ ] Centralized error handling implemented
+[ ] Unit tests created
+[ ] Integration tests created
+[ ] MongoDB replica-set test configuration added
+[ ] Concurrent booking test added
+[ ] Cancellation rollback test added
+
+Important before considering this production-ready: The code above is designed as an addition to your existing Event and Auth modules. Keep their actual model exports, middleware exports, and route registrations consistent. Also, run the tests against your actual existing files; I cannot claim they have passed without executing your project.
+
+The most important part of this module is the transactional booking and cancellation logic. It ensures that a booking record and its corresponding seat changes succeed or fail together.
+
+Next step: Run npm run test:unit first, then npm run test:integration. If any error occurs, share the complete terminal output and the relevant existing Event/Auth files so we can correct integration issues without breaking your existing modules.

@@ -1,18 +1,16 @@
 module.exports = {
-    // Run backend tests in Node.js.
     testEnvironment: "node",
 
-    // Load environment configuration before test files.
+    // Load environment configuration if this file contains dotenv setup.
     setupFiles: ["<rootDir>/tests/setup/jest.setup.js"],
 
-    // Discover test files.
-    testMatch: [
-        "**/tests/**/*.test.js"
-    ],
+    // One shared MongoDB connection for test files.
+    setupFilesAfterEnv: ["<rootDir>/tests/setup.js"],
 
-    // Clear mock calls between tests.
+    testMatch: ["**/tests/**/*.test.js"],
+
     clearMocks: true,
+    restoreMocks: true,
 
-    // Show detailed test results.
-    verbose: true
+    testTimeout: 30000
 };

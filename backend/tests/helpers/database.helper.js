@@ -1,19 +1,18 @@
 const mongoose = require("mongoose");
-const { MongoMemoryServer } = require("mongodb-memory-server");
 
-// Store the temporary database instance.
-let mongoServer = null;
-
-// Start an in-memory MongoDB database.
+// MongoDB is already connected by tests/setup.js.
+// This function only verifies that the shared connection is ready.
 const connectTestDatabase = async () => {
-    mongoServer = await MongoMemoryServer.create();
+    if (mongoose.connection.readyState !== 1) {
+        throw new Error(
+            "Test MongoDB is not connected. Check tests/setup.js"
+        );
+    }
 
-    await mongoose.connect(mongoServer.getUri());
-
-    console.log("Test database connected");
+    return mongoose.connection;
 };
 
-// Remove all documents without dropping database indexes.
+// Clear data without closing the shared connection.
 const clearTestDatabase = async () => {
     const collections = mongoose.connection.collections;
 
@@ -22,16 +21,10 @@ const clearTestDatabase = async () => {
     }
 };
 
-// Close MongoDB connection and stop memory server.
+// Connection cleanup is handled only by tests/setup.js.
 const disconnectTestDatabase = async () => {
-    if (mongoose.connection.readyState !== 0) {
-        await mongoose.disconnect();
-    }
-
-    if (mongoServer) {
-        await mongoServer.stop();
-        mongoServer = null;
-    }
+    // Do not disconnect here.
+    // Global Jest setup owns the connection lifecycle.
 };
 
 module.exports = {
