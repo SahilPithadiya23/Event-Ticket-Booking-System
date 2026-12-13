@@ -15,7 +15,7 @@ class BookingRepository {
     // Return bookings belonging only to the requested user.
     async findByUser(userId) {
         return Booking.find({ user: userId })
-            .populate("event", "eventCode dateTime ticketPrice")
+            .populate("event", "eventCode name venue dateTime ticketPrice")
             .sort({ bookedAt: -1 });
     }
 

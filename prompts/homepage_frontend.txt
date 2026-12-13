@@ -51,8 +51,6 @@ Green: Implement components to pass tests.
 
 Refactor: Keep components reusable and maintainable.
 
-Note: The code uses your existing React Router, Axios service and Tailwind CSS setup. Place your hero image at public/images/concert-bg.jpg.
-
 After copying the files, run:
 
 npm run test:run

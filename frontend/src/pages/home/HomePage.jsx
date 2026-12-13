@@ -16,6 +16,7 @@ import HeroSection from '../../components/home/HeroSection';
 import SearchBar from '../../components/home/SearchBar';
 import CategoryFilters from '../../components/home/CategoryFilters';
 import EventGrid from '../../components/home/EventGrid';
+import BookingModal from '../../components/home/BookingModal';
 
 import useEvents from '../../hooks/useEvents';
 import { getAuthSession } from '../../utils/authStorage';
@@ -31,6 +32,7 @@ export default function HomePage() {
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All events');
   const [eventDate, setEventDate] = useState('');
+  const [selectedEvent, setSelectedEvent] = useState(null);
 
   const filters = useMemo(() => {
     const params = {};
@@ -50,7 +52,7 @@ export default function HomePage() {
     return params;
   }, [search, selectedCategory, eventDate]);
 
-  // Public event listing.
+  // Public event listing
   const {
     events = [],
     categories = [],
@@ -64,6 +66,7 @@ export default function HomePage() {
     setSearch(searchInput.trim());
   };
 
+  // Open booking modal for authenticated users
   const handleBook = (event) => {
     if (!session?.token) {
       navigate('/login', {
@@ -74,7 +77,7 @@ export default function HomePage() {
       return;
     }
 
-    navigate(`/events/${event._id}`);
+    setSelectedEvent(event);
   };
 
   const handleClearFilters = () => {
@@ -83,6 +86,16 @@ export default function HomePage() {
     setSelectedCategory('All events');
     setEventDate('');
   };
+
+  const handleBookingClose = () => {
+    setSelectedEvent(null);
+  };
+
+  const handleBookingSuccess = () => {
+  setSelectedEvent(null);
+   refresh();
+  navigate('/my-bookings');
+};
 
   return (
     <div className="min-h-screen bg-[#f8f7f2]">
@@ -93,6 +106,7 @@ export default function HomePage() {
 
         <section id="events" className="pb-4 pt-12 sm:pt-14">
 
+          {/* Events heading */}
           <div className="mb-5">
             <p className="text-[10px] font-extrabold uppercase tracking-[0.24em] text-[#a43d70]">
               — The lineup
@@ -121,9 +135,7 @@ export default function HomePage() {
           {/* Admin event management */}
           {isAdmin && (
             <div className="mb-5 flex justify-end">
-              <Button
-                onClick={() => navigate('/admin/events')}
-              >
+              <Button onClick={() => navigate('/admin/events')}>
                 <Plus size={16} />
                 Add New Event
               </Button>
@@ -162,6 +174,7 @@ export default function HomePage() {
             />
           </div>
 
+          {/* Clear filters */}
           <div className="mt-4 flex items-center justify-between">
             <p className="text-xs text-stone-500">
               Showing upcoming events
@@ -215,6 +228,15 @@ export default function HomePage() {
       </main>
 
       <Footer />
+
+      {/* Booking Modal */}
+      {selectedEvent && (
+        <BookingModal
+          event={selectedEvent}
+          onClose={handleBookingClose}
+          onBooked={handleBookingSuccess}
+        />
+      )}
     </div>
   );
 }

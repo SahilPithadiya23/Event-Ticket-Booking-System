@@ -1,0 +1,917 @@
+Project: Event ticket booking system
+Task: Booking Model frontend
+
+Ai Link: https://chatgpt.com/share/6b1e44c9-32cc-83ec-868c-b640f6faf550
+Ai Tool: chatgpt
+
+Ai prompt: give me code for booking form and booking page for my event ticket booking system in booking form it show detail of the event and total available seat and selected total booking seat and total amount and in booking page it show the event name and date venue and time and when booking and also show the ticket cancel button in my booking page in react.js and solid principle follow and TDD formate
+Ai response: Below is the booking implementation for your Event Ticket Booking System using React.js, Tailwind CSS and lucide-react.
+
+It follows:
+- SOLID principles – separate UI, API services and responsibilities.
+- TDD (Test-Driven Development) – write tests first, then implementation.
+- Reusable components and services.
+- Available seats and selected seats calculation.
+- Automatic total amount calculation.
+- Successful booking redirects to /my-bookings.
+- My Bookings displays event details, booking status and Cancel Ticket button.
+1. Folder structure
+Use your existing frontend structure. Add or update these files:
+src/
+├── components/
+│   └── booking/
+│       ├── BookingModal.jsx
+│       └── BookingCard.jsx
+│
+├── pages/
+│   └── booking/
+│       └── MyBookings.jsx
+│
+├── services/
+│   └── bookingService.js
+│
+└── __tests__/
+    └── booking/
+        ├── BookingModal.test.jsx
+        └── MyBookings.test.jsx
+2. TDD – Step 1: Write tests first
+Install testing dependencies if they are not already installed:
+npm install -D vitest jsdom @testing-library/react @testing-library/jest-dom @testing-library/user-event
+src/__tests__/booking/BookingModal.test.jsx
+
+import { describe, it, expect, vi } from 'vitest';
+import { render, screen, fireEvent } from '@testing-library/react';
+import BookingModal from '../../components/booking/BookingModal';
+
+describe('BookingModal', () => {
+    const event = {
+        _id: 'event123',
+        name: 'Music Festival',
+        venue: 'Ahmedabad',
+        dateTime: '2027-01-15T18:00:00.000Z',
+        ticketPrice: 500,
+        availableSeats: 100,
+    };
+
+    it('should display event details', () => {
+        render(
+            <BookingModal
+                event={event}
+                onClose={vi.fn()}
+                onBooked={vi.fn()}
+            />
+        );
+
+        expect(screen.getByText('Music Festival')).toBeInTheDocument();
+        expect(screen.getByText('Ahmedabad')).toBeInTheDocument();
+    });
+
+    it('should display available seats', () => {
+        render(
+            <BookingModal
+                event={event}
+                onClose={vi.fn()}
+                onBooked={vi.fn()}
+            />
+        );
+
+        expect(screen.getByText('100')).toBeInTheDocument();
+    });
+
+    it('should calculate total amount', () => {
+        render(
+            <BookingModal
+                event={event}
+                onClose={vi.fn()}
+                onBooked={vi.fn()}
+            />
+        );
+
+        fireEvent.change(screen.getByLabelText(/number of tickets/i), {
+            target: { value: '2' },
+        });
+
+        expect(screen.getByText('₹1,000')).toBeInTheDocument();
+    });
+
+    it('should not allow booking more seats than available', () => {
+        render(
+            <BookingModal
+                event={{ ...event, availableSeats: 2 }}
+                onClose={vi.fn()}
+                onBooked={vi.fn()}
+            />
+        );
+
+        const input = screen.getByLabelText(/number of tickets/i);
+
+        fireEvent.change(input, {
+            target: { value: '3' },
+        });
+
+        expect(input).toHaveValue(2);
+    });
+});
+
+src/__tests__/booking/MyBookings.test.jsx
+
+import { describe, it, expect, vi } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
+import MyBookings from '../../pages/booking/MyBookings';
+
+vi.mock('../../services/bookingService', () => ({
+    getMyBookings: vi.fn().mockResolvedValue([
+        {
+            _id: 'booking123',
+            event: {
+                name: 'Music Festival',
+                venue: 'Ahmedabad',
+                dateTime: '2027-01-15T18:00:00.000Z',
+            },
+            tickets: 2,
+            totalPrice: 1000,
+            status: 'confirmed',
+            bookedAt: '2026-12-13T10:00:00.000Z',
+        },
+    ]),
+    cancelBooking: vi.fn(),
+}));
+
+describe('MyBookings', () => {
+    it('should display booking information', async () => {
+        render(
+            <MemoryRouter>
+                <MyBookings />
+            </MemoryRouter>
+        );
+
+        expect(
+            await screen.findByText('Music Festival')
+        ).toBeInTheDocument();
+
+        expect(screen.getByText('Ahmedabad')).toBeInTheDocument();
+        expect(screen.getByText('Confirmed')).toBeInTheDocument();
+    });
+
+    it('should display cancel ticket button', async () => {
+        render(
+            <MemoryRouter>
+                <MyBookings />
+            </MemoryRouter>
+        );
+
+        expect(
+            await screen.findByRole('button', {
+                name: /cancel ticket/i,
+            })
+        ).toBeInTheDocument();
+    });
+});
+
+3. Implementation – Step 2
+A. src/services/bookingService.js
+Responsible only for booking API operations.
+
+import { getAuthSession } from './authService';
+
+const API_URL = import.meta.env.VITE_API_URL;
+
+const getHeaders = () => {
+    const session = getAuthSession();
+
+    return {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${session?.token}`,
+    };
+};
+
+const handleResponse = async (response) => {
+    const data = await response.json();
+
+    if (!response.ok) {
+        throw new Error(data.message || 'Something went wrong');
+    }
+
+    return data;
+};
+
+// Create booking
+export const createBooking = async (eventId, tickets) => {
+    const response = await fetch(
+        `${API_URL}/events/${eventId}/book`,
+        {
+            method: 'POST',
+            headers: getHeaders(),
+            body: JSON.stringify({ tickets }),
+        }
+    );
+
+    return handleResponse(response);
+};
+
+// Get logged-in user's bookings
+export const getMyBookings = async () => {
+    const response = await fetch(`${API_URL}/bookings/me`, {
+        method: 'GET',
+        headers: getHeaders(),
+    });
+
+    return handleResponse(response);
+};
+
+// Cancel booking
+export const cancelBooking = async (bookingId) => {
+    const response = await fetch(
+        `${API_URL}/bookings/${bookingId}/cancel`,
+        {
+            method: 'POST',
+            headers: getHeaders(),
+        }
+    );
+
+    return handleResponse(response);
+};
+
+Note: This assumes your existing authentication service is authService.js, exports getAuthSession(), and returns a session containing token. Keep your existing auth-service path and token property if they differ.
+B. src/components/booking/BookingModal.jsx
+This is your booking form.
+
+It displays:
+- Event name
+- Event date and time
+- Venue
+- Ticket price
+- Total available seats
+- Number of selected tickets
+- Automatically calculated total amount
+- Confirm Booking button
+
+import { useState } from 'react';
+import {
+    X,
+    CalendarDays,
+    Clock,
+    MapPin,
+    Ticket,
+    Minus,
+    Plus,
+    LoaderCircle,
+} from 'lucide-react';
+
+import { createBooking } from '../../services/bookingService';
+
+const formatPrice = (price) =>
+    `₹${Number(price || 0).toLocaleString('en-IN')}`;
+
+const formatDate = (date) =>
+    new Date(date).toLocaleDateString('en-IN', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+    });
+
+const formatTime = (date) =>
+    new Date(date).toLocaleTimeString('en-IN', {
+        hour: '2-digit',
+        minute: '2-digit',
+    });
+
+export default function BookingModal({ event, onClose, onBooked }) {
+    const [tickets, setTickets] = useState(1);
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState('');
+
+    if (!event) return null;
+
+    const availableSeats = Number(event.availableSeats || 0);
+    const ticketPrice = Number(event.ticketPrice || 0);
+    const totalAmount = tickets * ticketPrice;
+
+    const handleTicketChange = (value) => {
+        const quantity = Number(value);
+
+        if (!Number.isFinite(quantity)) return;
+
+        setTickets(
+            Math.max(1, Math.min(availableSeats, Math.floor(quantity)))
+        );
+    };
+
+    const handleBooking = async () => {
+        if (availableSeats < 1 || tickets > availableSeats) {
+            setError('Not enough seats available.');
+            return;
+        }
+
+        try {
+            setLoading(true);
+            setError('');
+
+            await createBooking(event._id, tickets);
+
+            onBooked();
+        } catch (err) {
+            setError(err.message || 'Booking failed. Please try again.');
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    return (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+            <div className="w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-2xl">
+
+                {/* Header */}
+                <div className="flex items-center justify-between border-b p-5">
+                    <div>
+                        <h2 className="text-xl font-bold text-gray-900">
+                            Book Your Tickets
+                        </h2>
+                        <p className="text-sm text-gray-500">
+                            Complete your event booking
+                        </p>
+                    </div>
+
+                    <button
+                        onClick={onClose}
+                        className="rounded-full p-2 hover:bg-gray-100"
+                        aria-label="Close booking"
+                    >
+                        <X size={22} />
+                    </button>
+                </div>
+
+                <div className="space-y-5 p-5">
+
+                    {/* Event Details */}
+                    <div className="rounded-xl bg-gray-50 p-4">
+                        <h3 className="text-lg font-bold text-gray-900">
+                            {event.name}
+                        </h3>
+
+                        <div className="mt-3 space-y-3 text-sm text-gray-600">
+
+                            <div className="flex items-center gap-3">
+                                <CalendarDays size={18} />
+                                {formatDate(event.dateTime)}
+                            </div>
+
+                            <div className="flex items-center gap-3">
+                                <Clock size={18} />
+                                {formatTime(event.dateTime)}
+                            </div>
+
+                            <div className="flex items-center gap-3">
+                                <MapPin size={18} />
+                                {event.venue}
+                            </div>
+
+                        </div>
+                    </div>
+
+                    {/* Ticket Information */}
+                    <div className="grid grid-cols-2 gap-3">
+
+                        <div className="rounded-xl border p-4">
+                            <p className="text-sm text-gray-500">
+                                Ticket Price
+                            </p>
+
+                            <p className="mt-1 text-xl font-bold">
+                                {formatPrice(ticketPrice)}
+                            </p>
+                        </div>
+
+                        <div className="rounded-xl border p-4">
+                            <p className="text-sm text-gray-500">
+                                Available Seats
+                            </p>
+
+                            <p className="mt-1 text-xl font-bold">
+                                {availableSeats}
+                            </p>
+                        </div>
+
+                    </div>
+
+                    {/* Select Tickets */}
+                    <div>
+                        <label
+                            htmlFor="ticket-quantity"
+                            className="mb-3 block text-sm font-semibold text-gray-800"
+                        >
+                            Number of Tickets
+                        </label>
+
+                        <div className="flex items-center justify-between rounded-xl border p-3">
+
+                            <button
+                                type="button"
+                                onClick={() => handleTicketChange(tickets - 1)}
+                                disabled={tickets <= 1}
+                                className="rounded-lg bg-gray-100 p-2 disabled:opacity-40"
+                                aria-label="Decrease tickets"
+                            >
+                                <Minus size={18} />
+                            </button>
+
+                            <input
+                                id="ticket-quantity"
+                                type="number"
+                                min="1"
+                                max={availableSeats}
+                                value={tickets}
+                                onChange={(e) =>
+                                    handleTicketChange(e.target.value)
+                                }
+                                disabled={availableSeats === 0}
+                                className="w-20 text-center text-xl font-bold outline-none"
+                            />
+
+                            <button
+                                type="button"
+                                onClick={() => handleTicketChange(tickets + 1)}
+                                disabled={tickets >= availableSeats}
+                                className="rounded-lg bg-gray-100 p-2 disabled:opacity-40"
+                                aria-label="Increase tickets"
+                            >
+                                <Plus size={18} />
+                            </button>
+
+                        </div>
+                    </div>
+
+                    {/* Total Amount */}
+                    <div className="rounded-xl border-2 border-dashed border-gray-200 p-4">
+
+                        <div className="flex justify-between text-sm text-gray-600">
+                            <span>Selected Tickets</span>
+                            <span>{tickets}</span>
+                        </div>
+
+                        <div className="mt-2 flex justify-between text-sm text-gray-600">
+                            <span>Price per Ticket</span>
+                            <span>{formatPrice(ticketPrice)}</span>
+                        </div>
+
+                        <div className="mt-3 flex justify-between border-t pt-3">
+                            <span className="font-bold text-gray-900">
+                                Total Amount
+                            </span>
+
+                            <span className="text-xl font-bold text-indigo-600">
+                                {formatPrice(totalAmount)}
+                            </span>
+                        </div>
+
+                    </div>
+
+                    {error && (
+                        <p role="alert" className="text-sm text-red-600">
+                            {error}
+                        </p>
+                    )}
+
+                    {/* Confirm Booking */}
+                    <button
+                        onClick={handleBooking}
+                        disabled={loading || availableSeats < 1}
+                        className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 py-3 font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                        {loading ? (
+                            <>
+                                <LoaderCircle className="animate-spin" size={20} />
+                                Processing...
+                            </>
+                        ) : (
+                            <>
+                                <Ticket size={20} />
+                                Confirm Booking
+                            </>
+                        )}
+                    </button>
+
+                    {availableSeats < 1 && (
+                        <p className="text-center text-sm text-red-600">
+                            No seats available for this event.
+                        </p>
+                    )}
+
+                </div>
+            </div>
+        </div>
+    );
+}
+
+C. src/components/booking/BookingCard.jsx
+This component displays an individual booking.
+
+import {
+    CalendarDays,
+    Clock,
+    MapPin,
+    Ticket,
+    XCircle,
+} from 'lucide-react';
+
+const formatPrice = (price) =>
+    `₹${Number(price || 0).toLocaleString('en-IN')}`;
+
+const formatDate = (date) =>
+    new Date(date).toLocaleDateString('en-IN', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+    });
+
+const formatTime = (date) =>
+    new Date(date).toLocaleTimeString('en-IN', {
+        hour: '2-digit',
+        minute: '2-digit',
+    });
+
+export default function BookingCard({ booking, onCancel, cancelling }) {
+    const event = booking.event || {};
+    const isConfirmed = booking.status === 'confirmed';
+
+    return (
+        <div className="overflow-hidden rounded-2xl border bg-white shadow-sm">
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-gray-50 p-5">
+
+                <div>
+                    <p className="text-xs text-gray-500">
+                        Booking ID
+                    </p>
+
+                    <p className="font-semibold text-gray-800">
+                        {booking._id}
+                    </p>
+                </div>
+
+                <span
+                    className={`rounded-full px-4 py-2 text-xs font-bold ${
+                        isConfirmed
+                            ? 'bg-green-100 text-green-700'
+                            : 'bg-red-100 text-red-700'
+                    }`}
+                >
+                    {isConfirmed ? 'Confirmed' : 'Cancelled'}
+                </span>
+
+            </div>
+
+            <div className="space-y-4 p-5">
+
+                <h3 className="text-xl font-bold text-gray-900">
+                    {event.name || 'Event unavailable'}
+                </h3>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+
+                    <div className="flex items-center gap-3 text-gray-600">
+                        <CalendarDays className="text-indigo-600" size={20} />
+                        <div>
+                            <p className="text-xs text-gray-400">Date</p>
+                            <p className="text-sm font-medium">
+                                {event.dateTime
+                                    ? formatDate(event.dateTime)
+                                    : 'N/A'}
+                            </p>
+                        </div>
+                    </div>
+
+                    <div className="flex items-center gap-3 text-gray-600">
+                        <Clock className="text-indigo-600" size={20} />
+                        <div>
+                            <p className="text-xs text-gray-400">Time</p>
+                            <p className="text-sm font-medium">
+                                {event.dateTime
+                                    ? formatTime(event.dateTime)
+                                    : 'N/A'}
+                            </p>
+                        </div>
+                    </div>
+
+                    <div className="flex items-center gap-3 text-gray-600">
+                        <MapPin className="text-indigo-600" size={20} />
+                        <div>
+                            <p className="text-xs text-gray-400">Venue</p>
+                            <p className="text-sm font-medium">
+                                {event.venue || 'N/A'}
+                            </p>
+                        </div>
+                    </div>
+
+                    <div className="flex items-center gap-3 text-gray-600">
+                        <Ticket className="text-indigo-600" size={20} />
+                        <div>
+                            <p className="text-xs text-gray-400">Tickets</p>
+                            <p className="text-sm font-medium">
+                                {booking.tickets}
+                            </p>
+                        </div>
+                    </div>
+
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+
+                    <div>
+                        <p className="text-sm text-gray-500">
+                            Total Amount
+                        </p>
+
+                        <p className="text-xl font-bold text-indigo-600">
+                            {formatPrice(booking.totalPrice)}
+                        </p>
+                    </div>
+
+                    {isConfirmed && (
+                        <button
+                            onClick={() => onCancel(booking._id)}
+                            disabled={cancelling}
+                            className="flex items-center gap-2 rounded-lg border border-red-200 px-4 py-2 text-sm font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50"
+                        >
+                            <XCircle size={18} />
+                            {cancelling ? 'Cancelling...' : 'Cancel Ticket'}
+                        </button>
+                    )}
+
+                </div>
+
+            </div>
+        </div>
+    );
+}
+
+D. src/pages/booking/MyBookings.jsx
+This is the My Bookings page.
+
+Features:
+- Fetches logged-in user's bookings.
+- Shows event name, date, time and venue.
+- Shows ticket quantity and total amount.
+- Shows Confirmed / Cancelled status.
+- Allows cancellation of confirmed bookings.
+- Refreshes booking information after cancellation.
+
+import { useEffect, useState } from 'react';
+import { LoaderCircle, Ticket, RefreshCw } from 'lucide-react';
+
+import Navbar from '../../components/common/Navbar';
+import Footer from '../../components/common/Footer';
+import BookingCard from '../../components/booking/BookingCard';
+
+import {
+    getMyBookings,
+    cancelBooking,
+} from '../../services/bookingService';
+
+export default function MyBookings() {
+    const [bookings, setBookings] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState('');
+    const [cancellingId, setCancellingId] = useState(null);
+
+    const fetchBookings = async () => {
+        try {
+            setLoading(true);
+            setError('');
+
+            const response = await getMyBookings();
+
+            setBookings(
+                Array.isArray(response)
+                    ? response
+                    : response.bookings || response.data || []
+            );
+        } catch (err) {
+            setError(err.message || 'Unable to load bookings.');
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        fetchBookings();
+    }, []);
+
+    const handleCancelBooking = async (bookingId) => {
+        const confirmed = window.confirm(
+            'Are you sure you want to cancel this ticket?'
+        );
+
+        if (!confirmed) return;
+
+        try {
+            setCancellingId(bookingId);
+            setError('');
+
+            const response = await cancelBooking(bookingId);
+
+            const updatedBooking = response.booking || response.data;
+
+            setBookings((currentBookings) =>
+                currentBookings.map((booking) =>
+                    booking._id === bookingId
+                        ? {
+                            ...booking,
+                            ...(updatedBooking || {}),
+                            status: updatedBooking?.status || 'cancelled',
+                        }
+                        : booking
+                )
+            );
+        } catch (err) {
+            setError(err.message || 'Unable to cancel booking.');
+        } finally {
+            setCancellingId(null);
+        }
+    };
+
+    return (
+        <>
+            <Navbar />
+
+            <main className="min-h-screen bg-gray-50 px-4 py-10">
+
+                <div className="mx-auto max-w-6xl">
+
+                    {/* Page Header */}
+                    <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
+
+                        <div>
+                            <h1 className="text-3xl font-bold text-gray-900">
+                                My Bookings
+                            </h1>
+
+                            <p className="mt-2 text-gray-500">
+                                Manage your event tickets and bookings.
+                            </p>
+                        </div>
+
+                        <button
+                            onClick={fetchBookings}
+                            disabled={loading}
+                            className="flex items-center gap-2 rounded-lg border bg-white px-4 py-2 font-medium text-gray-700 hover:bg-gray-100"
+                        >
+                            <RefreshCw size={17} />
+                            Refresh
+                        </button>
+
+                    </div>
+
+                    {/* Error */}
+                    {error && (
+                        <div
+                            role="alert"
+                            className="mb-5 rounded-lg bg-red-50 p-4 text-sm text-red-600"
+                        >
+                            {error}
+                        </div>
+                    )}
+
+                    {/* Loading */}
+                    {loading ? (
+                        <div className="flex justify-center py-20">
+                            <LoaderCircle
+                                className="animate-spin text-indigo-600"
+                                size={40}
+                            />
+                        </div>
+                    ) : bookings.length === 0 ? (
+
+                        /* Empty State */
+                        <div className="rounded-2xl border bg-white px-5 py-16 text-center">
+
+                            <Ticket
+                                size={55}
+                                className="mx-auto mb-4 text-gray-300"
+                            />
+
+                            <h2 className="text-xl font-bold text-gray-800">
+                                No Bookings Found
+                            </h2>
+
+                            <p className="mt-2 text-gray-500">
+                                You haven't booked any event tickets yet.
+                            </p>
+
+                        </div>
+
+                    ) : (
+
+                        /* Booking List */
+                        <div className="space-y-5">
+
+                            {bookings.map((booking) => (
+                                <BookingCard
+                                    key={booking._id}
+                                    booking={booking}
+                                    onCancel={handleCancelBooking}
+                                    cancelling={cancellingId === booking._id}
+                                />
+                            ))}
+
+                        </div>
+                    )}
+
+                </div>
+
+            </main>
+
+            <Footer />
+        </>
+    );
+}
+
+4. Update BookingModal usage
+Wherever you open your booking modal from your Events page, use this:
+const [selectedEvent, setSelectedEvent] = useState(null);
+
+const navigate = useNavigate();
+
+const handleBookingSuccess = () => {
+    setSelectedEvent(null);
+    navigate('/my-bookings');
+};
+Render the modal:
+{selectedEvent && (
+    <BookingModal
+        event={selectedEvent}
+        onClose={() => setSelectedEvent(null)}
+        onBooked={handleBookingSuccess}
+    />
+)}
+5. Update App.jsx
+Add the My Bookings route using your existing authentication protection.
+import { Routes, Route } from 'react-router';
+
+import MyBookings from './pages/booking/MyBookings';
+
+// Inside your existing Routes:
+
+<Route
+    path="/my-bookings"
+    element={
+        <ProtectedRoute>
+            <MyBookings />
+        </ProtectedRoute>
+    }
+/>
+Use your existing ProtectedRoute component; don't create another one if it already exists.
+6. TDD – Step 3: Configure Vitest
+Create src/setupTests.js:
+import '@testing-library/jest-dom';
+Create vitest.config.js in the project root:
+import { defineConfig } from 'vitest/config';
+import react from '@vitejs/plugin-react';
+
+export default defineConfig({
+    plugins: [react()],
+    test: {
+        environment: 'jsdom',
+        globals: true,
+        setupFiles: './src/setupTests.js',
+    },
+});
+Add these scripts to your existing package.json:
+"scripts": {
+    "test": "vitest",
+    "test:run": "vitest run"
+}
+Run tests:
+npm run test:run
+7. Expected booking workflow
+Step 1
+Events Page
+
+User selects an event and clicks Book Now.
+Step 2
+Booking Form
+
+Displays event details, available seats, selected tickets and total amount.
+Step 3
+Confirm Booking
+
+Calls POST /events/:id/book.
+Step 4
+My Bookings Page
+
+Redirects to /my-bookings and displays booking information and confirmation status.
+Step 5
+Cancel Ticket
+
+Calls POST /bookings/:id/cancel and updates the booking status.
+8. SOLID principles used
+Principle	Implementation
+S – Single Responsibility	Modal, card, page and service have separate responsibilities.
+O – Open/Closed	Booking UI can be extended without changing API logic.
+L – Liskov Substitution	Components receive consistent booking data contracts.
+I – Interface Segregation	Components receive only the props they need.
+D – Dependency Inversion	UI communicates through booking service functions.
+Important: Your backend should validate available seats again during booking, calculate the actual amount from the event price, and restore seats during cancellation. Never rely only on frontend calculations.
+
+One thing to check before running: your existing authentication service import path, API URL, and backend response format must match these files.
