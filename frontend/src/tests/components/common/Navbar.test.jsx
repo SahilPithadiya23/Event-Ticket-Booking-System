@@ -45,7 +45,7 @@ describe('Navbar', () => {
 
     expect(screen.getByText('Log in')).toBeInTheDocument();
     expect(screen.getByText('Sign up')).toBeInTheDocument();
-    expect(screen.queryByText('Add Event')).not.toBeInTheDocument();
+    expect(screen.queryByText('Manage Events')).not.toBeInTheDocument();
   });
 
   it('should show user name and Logout when user is logged in', () => {
@@ -61,7 +61,7 @@ describe('Navbar', () => {
 
     expect(screen.getByText('Rahul')).toBeInTheDocument();
     expect(screen.getByText('Logout')).toBeInTheDocument();
-    expect(screen.queryByText('Add Event')).not.toBeInTheDocument();
+    expect(screen.queryByText('Manage Events')).not.toBeInTheDocument();
   });
 
   it('should show Add Event when logged-in user is admin', () => {
@@ -75,7 +75,7 @@ describe('Navbar', () => {
 
     renderNavbar();
 
-    expect(screen.getByText('Add Event')).toBeInTheDocument();
+    expect(screen.getByText('Manage Events')).toBeInTheDocument();
   });
 
   it('should not show Add Event when logged-in user is not admin', () => {
@@ -89,7 +89,7 @@ describe('Navbar', () => {
 
     renderNavbar();
 
-    expect(screen.queryByText('Add Event')).not.toBeInTheDocument();
+    expect(screen.queryByText('Manage Events')).not.toBeInTheDocument();
   });
 
   it('should navigate to login after logout', async () => {
@@ -119,7 +119,7 @@ describe('Navbar', () => {
 
     renderNavbar();
 
-    expect(screen.queryByText('Add Event')).not.toBeInTheDocument();
+    expect(screen.queryByText('Manage Events')).not.toBeInTheDocument();
 
     getAuthSession.mockReturnValue({
       token: 'admin-token',
@@ -133,6 +133,6 @@ describe('Navbar', () => {
       window.dispatchEvent(new Event('auth-change'));
     });
 
-    expect(screen.getByText('Add Event')).toBeInTheDocument();
+    expect(screen.getByText('Manage Events')).toBeInTheDocument();
   });
 });

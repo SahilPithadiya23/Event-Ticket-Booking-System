@@ -1,0 +1,1412 @@
+Project: Event ticket booking system
+Task: Admin add event,edit,delete,add seat
+
+Ai Link: https://chatgpt.com/share/6b1e6544-2be4-83ec-b4ae-6c5103bad8d6
+Ai Tool: chatgpt
+Ai Link: https://chatgpt.com/share/6b1e7380-5404-83e8-969b-73104fade90f
+Ai Tool: chatgpt
+
+Ai prompt: give me admin event manage page for Event ticket booking system in which admin can add event , edit event, add seats and delete event into this page at the left side show add event button and after that show event list and follow SOLID architech and tdd method in react.js
+Ai response: For your Event Ticket Booking System, create an Admin Event Management page using React.js, Tailwind CSS, SOLID principles, and TDD.
+
+The page will have:
+- Left sidebar: Add Event button and event list.
+- Main section: Display all event details.
+- Add Event: Create a new event.
+- Edit Event: Update existing event details.
+- Add Seats: Increase available seats for an event.
+- Delete Event: Delete an event with confirmation.
+1. Folder structure
+Follow this structure without changing your existing project architecture.
+src/
+├── components/
+│   └── admin/
+│       ├── EventForm.jsx
+│       ├── EventTable.jsx
+│       ├── AddSeatsModal.jsx
+│       └── DeleteEventModal.jsx
+│
+├── pages/
+│   └── admin/
+│       └── ManageEvents.jsx
+│
+├── hooks/
+│   └── useEvents.js
+│
+├── services/
+│   └── eventService.js
+│
+└── __tests__/
+    └── admin/
+        ├── ManageEvents.test.jsx
+        ├── EventForm.test.jsx
+        └── EventTable.test.jsx
+
+
+2. TDD approach
+Write tests first, then implementation.
+1. RED – Write tests for adding, editing, adding seats and deleting events.
+2. GREEN – Implement the minimum code to pass the tests.
+3. REFACTOR – Keep components, hooks and services separate.
+3. services/eventService.js
+This file handles all backend API operations. The UI will not directly communicate with the backend.
+
+The code assumes your existing api.js exports an Axios instance configured with your API URL and JWT authentication.
+
+import api from "./api";
+
+const eventService = {
+  async getAllEvents() {
+    const response = await api.get("/events");
+    return response.data;
+  },
+
+  async createEvent(eventData) {
+    const response = await api.post("/events", eventData);
+    return response.data;
+  },
+
+  async updateEvent(eventId, eventData) {
+    const response = await api.put(`/events/${eventId}`, eventData);
+    return response.data;
+  },
+
+  async addSeats(eventId, seats) {
+    const response = await api.patch(
+      `/events/${eventId}/seats`,
+      { seats }
+    );
+    return response.data;
+  },
+
+  async deleteEvent(eventId) {
+    const response = await api.delete(`/events/${eventId}`);
+    return response.data;
+  },
+};
+
+export default eventService;
+
+
+
+4. hooks/useEvents.js
+This hook manages event state and operations.
+
+import { useCallback, useEffect, useState } from "react";
+import eventService from "../services/eventService";
+
+export default function useEvents() {
+  const [events, setEvents] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const fetchEvents = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError("");
+
+      const data = await eventService.getAllEvents();
+      setEvents(Array.isArray(data) ? data : data.events || []);
+    } catch (err) {
+      setError(err.response?.data?.message || "Failed to load events");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchEvents();
+  }, [fetchEvents]);
+
+  const addEvent = async (eventData) => {
+    const result = await eventService.createEvent(eventData);
+    await fetchEvents();
+    return result;
+  };
+
+  const editEvent = async (id, eventData) => {
+    const result = await eventService.updateEvent(id, eventData);
+    await fetchEvents();
+    return result;
+  };
+
+  const addSeats = async (id, seats) => {
+    const result = await eventService.addSeats(id, seats);
+    await fetchEvents();
+    return result;
+  };
+
+  const removeEvent = async (id) => {
+    const result = await eventService.deleteEvent(id);
+    await fetchEvents();
+    return result;
+  };
+
+  return {
+    events,
+    loading,
+    error,
+    fetchEvents,
+    addEvent,
+    editEvent,
+    addSeats,
+    removeEvent,
+  };
+}
+
+
+
+5. components/admin/EventForm.jsx
+Reusable form for adding and editing events.
+
+import { useEffect, useState } from "react";
+import { X } from "lucide-react";
+
+const initialForm = {
+  name: "",
+  description: "",
+  venue: "",
+  dateTime: "",
+  ticketPrice: "",
+  availableSeats: "",
+};
+
+export default function EventForm({
+  event,
+  onClose,
+  onSubmit,
+}) {
+  const [form, setForm] = useState(initialForm);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (event) {
+      setForm({
+        name: event.name || "",
+        description: event.description || "",
+        venue: event.venue || "",
+        dateTime: event.dateTime
+          ? new Date(event.dateTime).toISOString().slice(0, 16)
+          : "",
+        ticketPrice: event.ticketPrice ?? "",
+        availableSeats: event.availableSeats ?? "",
+      });
+    } else {
+      setForm(initialForm);
+    }
+  }, [event]);
+
+  const handleChange = (e) => {
+    setForm({
+      ...form,
+      [e.target.name]: e.target.value,
+    });
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError("");
+
+    if (
+      !form.name.trim() ||
+      !form.venue.trim() ||
+      !form.dateTime ||
+      Number(form.ticketPrice) < 0 ||
+      Number(form.availableSeats) < 0
+    ) {
+      setError("Please enter valid event details.");
+      return;
+    }
+
+    try {
+      setSaving(true);
+
+      await onSubmit({
+        ...form,
+        ticketPrice: Number(form.ticketPrice),
+        availableSeats: Number(form.availableSeats),
+      });
+
+      onClose();
+    } catch (err) {
+      setError(
+        err.response?.data?.message || "Unable to save event."
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const fields = [
+    { name: "name", label: "Event Name", type: "text" },
+    { name: "venue", label: "Venue", type: "text" },
+    { name: "dateTime", label: "Date & Time", type: "datetime-local" },
+    { name: "ticketPrice", label: "Ticket Price (₹)", type: "number" },
+    { name: "availableSeats", label: "Total Seats", type: "number" },
+  ];
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+      <div className="w-full max-w-xl rounded-2xl bg-white p-6 shadow-xl">
+        <div className="mb-6 flex items-center justify-between">
+          <h2 className="text-xl font-bold text-gray-900">
+            {event ? "Edit Event" : "Add New Event"}
+          </h2>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-2 text-gray-500 hover:bg-gray-100"
+          >
+            <X size={20} />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {fields.map((field) => (
+            <div key={field.name}>
+              <label className="mb-1 block text-sm font-medium text-gray-700">
+                {field.label}
+              </label>
+
+              <input
+                type={field.type}
+                name={field.name}
+                value={form[field.name]}
+                onChange={handleChange}
+                required
+                min={field.type === "number" ? 0 : undefined}
+                className="w-full rounded-lg border border-gray-300 px-4 py-3 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+              />
+            </div>
+          ))}
+
+          <div>
+            <label className="mb-1 block text-sm font-medium text-gray-700">
+              Description
+            </label>
+
+            <textarea
+              name="description"
+              value={form.description}
+              onChange={handleChange}
+              rows="3"
+              className="w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          {error && (
+            <p role="alert" className="text-sm text-red-600">
+              {error}
+            </p>
+          )}
+
+          <div className="flex justify-end gap-3 pt-3">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg border px-5 py-2.5 text-gray-700 hover:bg-gray-50"
+            >
+              Cancel
+            </button>
+
+            <button
+              type="submit"
+              disabled={saving}
+              className="rounded-lg bg-indigo-600 px-5 py-2.5 font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+            >
+              {saving ? "Saving..." : event ? "Update Event" : "Add Event"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+
+
+6. components/admin/EventTable.jsx
+Displays the event list with Edit, Add Seats and Delete actions.
+
+import {
+  CalendarDays,
+  Clock,
+  MapPin,
+  Ticket,
+  Pencil,
+  Trash2,
+  Plus,
+} from "lucide-react";
+
+export default function EventTable({
+  events,
+  onEdit,
+  onAddSeats,
+  onDelete,
+}) {
+  if (!events.length) {
+    return (
+      <div className="rounded-xl border border-dashed border-gray-300 bg-white py-16 text-center">
+        <Ticket size={40} className="mx-auto mb-3 text-gray-400" />
+        <h3 className="font-semibold text-gray-800">No events found</h3>
+        <p className="mt-1 text-sm text-gray-500">
+          Add your first event to get started.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+      {events.map((event) => (
+        <div
+          key={event._id}
+          className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-md"
+        >
+          <div className="bg-indigo-600 px-5 py-4 text-white">
+            <div className="flex items-start justify-between gap-2">
+              <h3 className="text-lg font-bold">{event.name}</h3>
+              <Ticket size={22} />
+            </div>
+
+            <p className="mt-1 text-sm text-indigo-100">
+              ₹{Number(event.ticketPrice).toLocaleString("en-IN")} / ticket
+            </p>
+          </div>
+
+          <div className="space-y-4 p-5">
+            <p className="line-clamp-2 min-h-10 text-sm text-gray-500">
+              {event.description || "No description available."}
+            </p>
+
+            <div className="space-y-3 text-sm text-gray-600">
+              <p className="flex items-center gap-2">
+                <CalendarDays size={17} className="text-indigo-600" />
+                {new Date(event.dateTime).toLocaleDateString("en-IN")}
+              </p>
+
+              <p className="flex items-center gap-2">
+                <Clock size={17} className="text-indigo-600" />
+                {new Date(event.dateTime).toLocaleTimeString("en-IN", {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </p>
+
+              <p className="flex items-center gap-2">
+                <MapPin size={17} className="text-indigo-600" />
+                {event.venue}
+              </p>
+
+              <div className="flex items-center justify-between rounded-lg bg-gray-50 p-3">
+                <span className="text-gray-500">Available Seats</span>
+                <span className="font-bold text-indigo-700">
+                  {event.availableSeats}
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 border-t border-gray-100 pt-4">
+              <button
+                onClick={() => onEdit(event)}
+                className="flex items-center justify-center gap-1 rounded-lg bg-blue-50 px-2 py-2 text-xs font-medium text-blue-700 hover:bg-blue-100"
+              >
+                <Pencil size={14} />
+                Edit
+              </button>
+
+              <button
+                onClick={() => onAddSeats(event)}
+                className="flex items-center justify-center gap-1 rounded-lg bg-green-50 px-2 py-2 text-xs font-medium text-green-700 hover:bg-green-100"
+              >
+                <Plus size={14} />
+                Seats
+              </button>
+
+              <button
+                onClick={() => onDelete(event)}
+                className="flex items-center justify-center gap-1 rounded-lg bg-red-50 px-2 py-2 text-xs font-medium text-red-700 hover:bg-red-100"
+              >
+                <Trash2 size={14} />
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+
+
+7. components/admin/AddSeatsModal.jsx
+
+import { useState } from "react";
+import { X } from "lucide-react";
+
+export default function AddSeatsModal({
+  event,
+  onClose,
+  onSubmit,
+}) {
+  const [seats, setSeats] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+
+    const quantity = Number(seats);
+
+    if (!Number.isInteger(quantity) || quantity <= 0) {
+      setError("Enter a valid number of seats.");
+      return;
+    }
+
+    try {
+      setSaving(true);
+      await onSubmit(event._id, quantity);
+      onClose();
+    } catch (err) {
+      setError(err.response?.data?.message || "Unable to add seats.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+      <form
+        onSubmit={handleSubmit}
+        className="w-full max-w-md space-y-5 rounded-2xl bg-white p-6 shadow-xl"
+      >
+        <div className="flex items-center justify-between">
+          <h2 className="text-xl font-bold">Add Seats</h2>
+          <button type="button" onClick={onClose}>
+            <X size={21} />
+          </button>
+        </div>
+
+        <p className="text-sm text-gray-500">{event.name}</p>
+
+        <div className="rounded-lg bg-indigo-50 p-3 text-sm text-indigo-800">
+          Current available seats: <strong>{event.availableSeats}</strong>
+        </div>
+
+        <div>
+          <label className="mb-2 block text-sm font-medium">
+            Number of seats to add
+          </label>
+          <input
+            type="number"
+            min="1"
+            required
+            value={seats}
+            onChange={(e) => setSeats(e.target.value)}
+            placeholder="Enter seat quantity"
+            className="w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-indigo-500"
+          />
+        </div>
+
+        {error && (
+          <p role="alert" className="text-sm text-red-600">{error}</p>
+        )}
+
+        <div className="flex justify-end gap-3">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg border px-4 py-2"
+          >
+            Cancel
+          </button>
+
+          <button
+            disabled={saving}
+            className="rounded-lg bg-indigo-600 px-5 py-2 text-white disabled:opacity-50"
+          >
+            {saving ? "Adding..." : "Add Seats"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+
+
+8. components/admin/DeleteEventModal.jsx
+
+import { AlertTriangle } from "lucide-react";
+import { useState } from "react";
+
+export default function DeleteEventModal({
+  event,
+  onClose,
+  onConfirm,
+}) {
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState("");
+
+  const handleDelete = async () => {
+    try {
+      setDeleting(true);
+      setError("");
+      await onConfirm(event._id);
+      onClose();
+    } catch (err) {
+      setError(err.response?.data?.message || "Unable to delete event.");
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+      <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+        <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-red-100">
+          <AlertTriangle className="text-red-600" />
+        </div>
+
+        <h2 className="text-xl font-bold text-gray-900">
+          Delete Event?
+        </h2>
+
+        <p className="mt-2 text-sm text-gray-500">
+          Are you sure you want to delete{" "}
+          <strong>{event.name}</strong>? This action cannot be undone.
+        </p>
+
+        {error && (
+          <p role="alert" className="mt-3 text-sm text-red-600">{error}</p>
+        )}
+
+        <div className="mt-6 flex justify-end gap-3">
+          <button
+            onClick={onClose}
+            disabled={deleting}
+            className="rounded-lg border px-4 py-2 text-gray-700"
+          >
+            Cancel
+          </button>
+
+          <button
+            onClick={handleDelete}
+            disabled={deleting}
+            className="rounded-lg bg-red-600 px-5 py-2 text-white hover:bg-red-700 disabled:opacity-50"
+          >
+            {deleting ? "Deleting..." : "Delete"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+
+
+9. pages/admin/ManageEvents.jsx
+This is the main page connecting all components.
+
+import { useState } from "react";
+import {
+  Plus,
+  CalendarDays,
+  Ticket,
+  LayoutDashboard,
+  Search,
+} from "lucide-react";
+
+import useEvents from "../../hooks/useEvents";
+import EventForm from "../../components/admin/EventForm";
+import EventTable from "../../components/admin/EventTable";
+import AddSeatsModal from "../../components/admin/AddSeatsModal";
+import DeleteEventModal from "../../components/admin/DeleteEventModal";
+
+export default function ManageEvents() {
+  const {
+    events,
+    loading,
+    error,
+    addEvent,
+    editEvent,
+    addSeats,
+    removeEvent,
+  } = useEvents();
+
+  const [showForm, setShowForm] = useState(false);
+  const [selectedEvent, setSelectedEvent] = useState(null);
+  const [showSeats, setShowSeats] = useState(false);
+  const [showDelete, setShowDelete] = useState(false);
+  const [search, setSearch] = useState("");
+
+  const filteredEvents = events.filter((event) =>
+    event.name.toLowerCase().includes(search.toLowerCase())
+  );
+
+  const handleSaveEvent = async (data) => {
+    if (selectedEvent) {
+      await editEvent(selectedEvent._id, data);
+    } else {
+      await addEvent(data);
+    }
+  };
+
+  const handleEdit = (event) => {
+    setSelectedEvent(event);
+    setShowForm(true);
+  };
+
+  const handleAdd = () => {
+    setSelectedEvent(null);
+    setShowForm(true);
+  };
+
+  const handleCloseForm = () => {
+    setShowForm(false);
+    setSelectedEvent(null);
+  };
+
+  return (
+    <div className="min-h-screen bg-gray-50">
+      <div className="flex min-h-screen flex-col md:flex-row">
+
+        {/* LEFT SIDEBAR */}
+        <aside className="w-full border-b border-gray-200 bg-white p-5 md:w-64 md:border-b-0 md:border-r md:p-6">
+          <div className="mb-8 flex items-center gap-3">
+            <div className="rounded-xl bg-indigo-600 p-3 text-white">
+              <LayoutDashboard size={23} />
+            </div>
+
+            <div>
+              <h2 className="font-bold text-gray-900">Event Admin</h2>
+              <p className="text-xs text-gray-500">Management Panel</p>
+            </div>
+          </div>
+
+          <button
+            onClick={handleAdd}
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 font-semibold text-white shadow-sm transition hover:bg-indigo-700"
+          >
+            <Plus size={19} />
+            Add Event
+          </button>
+
+          <div className="mt-8">
+            <h3 className="mb-4 text-xs font-semibold uppercase tracking-wider text-gray-400">
+              Event Management
+            </h3>
+
+            <div className="flex items-center gap-3 rounded-lg bg-indigo-50 px-4 py-3 text-sm font-semibold text-indigo-700">
+              <CalendarDays size={19} />
+              All Events
+              <span className="ml-auto rounded-full bg-indigo-100 px-2 py-0.5 text-xs">
+                {events.length}
+              </span>
+            </div>
+          </div>
+
+          <div className="mt-8 rounded-xl bg-gray-50 p-4">
+            <div className="flex items-center gap-2 text-sm font-medium text-gray-700">
+              <Ticket size={18} className="text-indigo-600" />
+              Total Events
+            </div>
+
+            <p className="mt-2 text-3xl font-bold text-gray-900">
+              {events.length}
+            </p>
+          </div>
+        </aside>
+
+        {/* MAIN CONTENT */}
+        <main className="min-w-0 flex-1 p-5 md:p-8 lg:p-10">
+          <div className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+            <div>
+              <p className="mb-1 text-sm font-medium text-indigo-600">
+                Admin / Events
+              </p>
+
+              <h1 className="text-2xl font-bold text-gray-900 md:text-3xl">
+                Manage Events
+              </h1>
+
+              <p className="mt-2 text-sm text-gray-500">
+                Create, update and manage your events and available seats.
+              </p>
+            </div>
+
+            <button
+              onClick={handleAdd}
+              className="flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-5 py-3 font-medium text-white hover:bg-indigo-700"
+            >
+              <Plus size={18} />
+              Create Event
+            </button>
+          </div>
+
+          {/* SEARCH AND EVENT COUNT */}
+          <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+            <div>
+              <h2 className="text-lg font-bold text-gray-900">
+                All Events
+              </h2>
+
+              <p className="mt-1 text-sm text-gray-500">
+                {events.length} events available
+              </p>
+            </div>
+
+            <div className="relative w-full sm:max-w-xs">
+              <Search
+                size={18}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+              />
+
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search events..."
+                className="w-full rounded-lg border border-gray-200 bg-white py-3 pl-10 pr-4 outline-none focus:border-indigo-500"
+              />
+            </div>
+          </div>
+
+          {/* EVENTS */}
+          {loading ? (
+            <div className="py-20 text-center text-gray-500">
+              Loading events...
+            </div>
+          ) : error ? (
+            <div role="alert" className="rounded-xl bg-red-50 p-5 text-red-600">
+              {error}
+            </div>
+          ) : (
+            <EventTable
+              events={filteredEvents}
+              onEdit={handleEdit}
+              onAddSeats={(event) => {
+                setSelectedEvent(event);
+                setShowSeats(true);
+              }}
+              onDelete={(event) => {
+                setSelectedEvent(event);
+                setShowDelete(true);
+              }}
+            />
+          )}
+        </main>
+      </div>
+
+      {/* ADD / EDIT EVENT */}
+      {showForm && (
+        <EventForm
+          event={selectedEvent}
+          onClose={handleCloseForm}
+          onSubmit={handleSaveEvent}
+        />
+      )}
+
+      {/* ADD SEATS */}
+      {showSeats && selectedEvent && (
+        <AddSeatsModal
+          event={selectedEvent}
+          onClose={() => {
+            setShowSeats(false);
+            setSelectedEvent(null);
+          }}
+          onSubmit={addSeats}
+        />
+      )}
+
+      {/* DELETE EVENT */}
+      {showDelete && selectedEvent && (
+        <DeleteEventModal
+          event={selectedEvent}
+          onClose={() => {
+            setShowDelete(false);
+            setSelectedEvent(null);
+          }}
+          onConfirm={removeEvent}
+        />
+      )}
+    </div>
+  );
+}
+
+
+
+10. Add route in AppRoutes.jsx
+Add this route inside your existing admin-protected routes:
+import ManageEvents from "../pages/admin/ManageEvents";
+
+// Inside your existing admin routes:
+<Route
+  path="/admin/events"
+  element={
+    <AdminLayout>
+      <ManageEvents />
+    </AdminLayout>
+  }
+/>
+
+
+Use your existing AdminLayout and route protection; don't create another admin authentication system.
+11. TDD test cases
+Create these tests using Vitest and React Testing Library.
+
+src/__tests__/admin/EventForm.test.jsx
+
+import { describe, it, expect, vi } from "vitest";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import EventForm from "../../components/admin/EventForm";
+
+describe("EventForm", () => {
+  it("should display Add Event form", () => {
+    render(
+      <EventForm
+        event={null}
+        onClose={vi.fn()}
+        onSubmit={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText("Add New Event")).toBeInTheDocument();
+    expect(screen.getByLabelText("Event Name")).toBeInTheDocument();
+    expect(screen.getByLabelText("Venue")).toBeInTheDocument();
+  });
+
+  it("should submit new event details", async () => {
+    const onSubmit = vi.fn().mockResolvedValue({});
+
+    render(
+      <EventForm
+        event={null}
+        onClose={vi.fn()}
+        onSubmit={onSubmit}
+      />
+    );
+
+    fireEvent.change(screen.getByLabelText("Event Name"), {
+      target: { value: "Music Festival" },
+    });
+
+    fireEvent.change(screen.getByLabelText("Venue"), {
+      target: { value: "Ahmedabad" },
+    });
+
+    fireEvent.change(screen.getByLabelText("Date & Time"), {
+      target: { value: "2027-01-15T18:00" },
+    });
+
+    fireEvent.change(screen.getByLabelText("Ticket Price (₹)"), {
+      target: { value: "500" },
+    });
+
+    fireEvent.change(screen.getByLabelText("Total Seats"), {
+      target: { value: "200" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Add Event" }));
+
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "Music Festival",
+          venue: "Ahmedabad",
+          ticketPrice: 500,
+          availableSeats: 200,
+        })
+      );
+    });
+  });
+
+  it("should display validation error for invalid details", async () => {
+    render(
+      <EventForm
+        event={null}
+        onClose={vi.fn()}
+        onSubmit={vi.fn()}
+      />
+    );
+
+    fireEvent.change(screen.getByLabelText("Event Name"), {
+      target: { value: "Festival" },
+    });
+
+    fireEvent.change(screen.getByLabelText("Venue"), {
+      target: { value: "Ahmedabad" },
+    });
+
+    fireEvent.change(screen.getByLabelText("Date & Time"), {
+      target: { value: "2027-01-15T18:00" },
+    });
+
+    fireEvent.change(screen.getByLabelText("Ticket Price (₹)"), {
+      target: { value: "-10" },
+    });
+
+    fireEvent.change(screen.getByLabelText("Total Seats"), {
+      target: { value: "200" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Add Event" }));
+
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+  });
+});
+
+
+
+src/__tests__/admin/ManageEvents.test.jsx
+
+import { describe, it, expect, vi } from "vitest";
+import { render, screen, fireEvent } from "@testing-library/react";
+import ManageEvents from "../../pages/admin/ManageEvents";
+import useEvents from "../../hooks/useEvents";
+
+vi.mock("../../hooks/useEvents");
+
+describe("ManageEvents", () => {
+  const mockEvents = [
+    {
+      _id: "1",
+      name: "Music Festival",
+      venue: "Ahmedabad",
+      dateTime: "2027-01-15T18:00:00",
+      ticketPrice: 500,
+      availableSeats: 200,
+    },
+  ];
+
+  it("should display event management page", () => {
+    useEvents.mockReturnValue({
+      events: mockEvents,
+      loading: false,
+      error: "",
+      addEvent: vi.fn(),
+      editEvent: vi.fn(),
+      addSeats: vi.fn(),
+      removeEvent: vi.fn(),
+    });
+
+    render(<ManageEvents />);
+
+    expect(screen.getByText("Manage Events")).toBeInTheDocument();
+    expect(screen.getByText("Music Festival")).toBeInTheDocument();
+  });
+
+  it("should open add event form", () => {
+    useEvents.mockReturnValue({
+      events: [],
+      loading: false,
+      error: "",
+      addEvent: vi.fn(),
+      editEvent: vi.fn(),
+      addSeats: vi.fn(),
+      removeEvent: vi.fn(),
+    });
+
+    render(<ManageEvents />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Add Event" }));
+
+    expect(screen.getByText("Add New Event")).toBeInTheDocument();
+  });
+
+  it("should display loading state", () => {
+    useEvents.mockReturnValue({
+      events: [],
+      loading: true,
+      error: "",
+      addEvent: vi.fn(),
+      editEvent: vi.fn(),
+      addSeats: vi.fn(),
+      removeEvent: vi.fn(),
+    });
+
+    render(<ManageEvents />);
+
+    expect(screen.getByText("Loading events...")).toBeInTheDocument();
+  });
+});
+
+
+
+
+12. SOLID principles used
+Principle	Implementation
+Single Responsibility	Each component handles one task.
+Open/Closed	EventForm supports both adding and editing.
+Liskov Substitution	Components communicate through consistent props.
+Interface Segregation	Components receive only the callbacks and data they need.
+Dependency Inversion	Page uses a custom hook instead of directly calling APIs.
+
+13. Backend API endpoints required
+Your backend should support these endpoints:
+Method	Endpoint	Purpose
+GET	/events	Get all events
+POST	/events	Add event
+PUT	/events/:id	Edit event
+PATCH	/events/:id/seats	Add seats
+DELETE	/events/:id	Delete event
+
+Important: The seats endpoint is an assumed API contract. Your backend must implement it, and it should increment availableSeats rather than overwrite it. Also validate seat capacity and existing bookings on the backend.
+
+Architecture complete
+ The implementation keeps UI, business operations, and API communication separate.
+
+
+
+
+Ai prompt: give me category section code in Event ticket bookin system which admin can add new category in add category page and make form in page which only acess by admin and it follow solid principle
+Ai response: Category Management – Event Ticket Booking System
+The admin can add a new event category using an Add Category page.
+Features
+- Only admin can access the Add Category page.
+- Add category name and description.
+- Form validation.
+- API integration with Node.js and Express.
+- Loading, success and error messages.
+- SOLID principles.
+- Responsive Tailwind CSS design.
+1. Folder structure
+src/
+├── pages/
+│   └── admin/
+│       └── AddCategory.jsx
+│
+├── services/
+│   ├── api.js
+│   └── categoryService.js
+│
+├── components/
+│   └── common/
+│       └── Navbar.jsx
+│
+└── App.jsx
+
+
+2. Category service
+File: src/services/categoryService.js
+
+This service handles category API operations separately from the UI (Single Responsibility Principle).
+
+import api from './api';
+
+const categoryService = {
+  async getCategories() {
+    const response = await api.get('/categories');
+
+    return response.data.data ?? [];
+  },
+
+  async createCategory(categoryData) {
+    const response = await api.post('/categories', {
+      name: categoryData.name.trim(),
+      description: categoryData.description.trim(),
+    });
+
+    return response.data.data;
+  },
+};
+
+export default categoryService;
+
+
+
+3. Add Category page
+File: src/pages/admin/AddCategory.jsx
+
+import { useState } from 'react';
+import Navbar from '../../components/common/Navbar';
+import categoryService from '../../services/categoryService';
+
+function AddCategory() {
+  const [formData, setFormData] = useState({
+    name: '',
+    description: '',
+  });
+
+  const [errors, setErrors] = useState({});
+  const [loading, setLoading] = useState(false);
+  const [success, setSuccess] = useState('');
+  const [apiError, setApiError] = useState('');
+
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+
+    setFormData((previous) => ({
+      ...previous,
+      [name]: value,
+    }));
+
+    setErrors((previous) => ({
+      ...previous,
+      [name]: '',
+    }));
+
+    setSuccess('');
+    setApiError('');
+  };
+
+  const validateForm = () => {
+    const newErrors = {};
+
+    if (!formData.name.trim()) {
+      newErrors.name = 'Category name is required';
+    } else if (formData.name.trim().length < 2) {
+      newErrors.name = 'Category name must contain at least 2 characters';
+    } else if (formData.name.trim().length > 50) {
+      newErrors.name = 'Category name cannot exceed 50 characters';
+    }
+
+    if (formData.description.trim().length > 300) {
+      newErrors.description = 'Description cannot exceed 300 characters';
+    }
+
+    setErrors(newErrors);
+
+    return Object.keys(newErrors).length === 0;
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+
+    setSuccess('');
+    setApiError('');
+
+    if (!validateForm()) {
+      return;
+    }
+
+    try {
+      setLoading(true);
+
+      await categoryService.createCategory(formData);
+
+      setSuccess('Category added successfully!');
+
+      setFormData({
+        name: '',
+        description: '',
+      });
+
+      setErrors({});
+    } catch (error) {
+      setApiError(
+        error.response?.data?.message ||
+        'Unable to add category. Please try again.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-[#f8f7f2]">
+      <Navbar />
+
+      <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:px-8">
+
+        <div className="mb-8">
+          <p className="text-sm font-semibold uppercase tracking-widest text-yellow-600">
+            Admin Dashboard
+          </p>
+
+          <h1 className="mt-2 text-3xl font-bold text-stone-900">
+            Add New Category
+          </h1>
+
+          <p className="mt-2 text-sm text-stone-500">
+            Create a category to organize your events.
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm sm:p-8">
+
+          <div className="mb-7 border-b border-stone-100 pb-5">
+            <h2 className="text-xl font-semibold text-stone-900">
+              Category Information
+            </h2>
+
+            <p className="mt-1 text-sm text-stone-500">
+              Enter the details of your new event category.
+            </p>
+          </div>
+
+          {success && (
+            <div
+              role="status"
+              className="mb-5 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-700"
+            >
+              {success}
+            </div>
+          )}
+
+          {apiError && (
+            <div
+              role="alert"
+              className="mb-5 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-600"
+            >
+              {apiError}
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} noValidate>
+
+            {/* Category Name */}
+            <div className="mb-6">
+              <label
+                htmlFor="name"
+                className="mb-2 block text-sm font-semibold text-stone-800"
+              >
+                Category Name <span className="text-red-500">*</span>
+              </label>
+
+              <input
+                id="name"
+                type="text"
+                name="name"
+                value={formData.name}
+                onChange={handleChange}
+                placeholder="e.g. Music Concert"
+                maxLength={50}
+                className="w-full rounded-lg border border-stone-300 px-4 py-3 text-sm outline-none transition focus:border-yellow-500 focus:ring-2 focus:ring-yellow-100"
+              />
+
+              {errors.name && (
+                <p className="mt-2 text-sm text-red-500">
+                  {errors.name}
+                </p>
+              )}
+            </div>
+
+            {/* Category Description */}
+            <div className="mb-7">
+              <label
+                htmlFor="description"
+                className="mb-2 block text-sm font-semibold text-stone-800"
+              >
+                Category Description
+              </label>
+
+              <textarea
+                id="description"
+                name="description"
+                value={formData.description}
+                onChange={handleChange}
+                placeholder="Write a short description about this category..."
+                rows={5}
+                maxLength={300}
+                className="w-full resize-none rounded-lg border border-stone-300 px-4 py-3 text-sm outline-none transition focus:border-yellow-500 focus:ring-2 focus:ring-yellow-100"
+              />
+
+              <p className="mt-1 text-right text-xs text-stone-400">
+                {formData.description.length}/300 characters
+              </p>
+
+              {errors.description && (
+                <p className="mt-2 text-sm text-red-500">
+                  {errors.description}
+                </p>
+              )}
+            </div>
+
+            {/* Submit Button */}
+            <div className="flex flex-col gap-3 border-t border-stone-100 pt-6 sm:flex-row sm:justify-end">
+
+              <button
+                type="button"
+                onClick={() => {
+                  setFormData({
+                    name: '',
+                    description: '',
+                  });
+                  setErrors({});
+                  setSuccess('');
+                  setApiError('');
+                }}
+                disabled={loading}
+                className="rounded-lg border border-stone-300 px-6 py-3 text-sm font-semibold text-stone-700 transition hover:bg-stone-100 disabled:opacity-50"
+              >
+                Clear Form
+              </button>
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="rounded-lg bg-yellow-500 px-7 py-3 text-sm font-semibold text-stone-950 transition hover:bg-yellow-400 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {loading ? 'Adding Category...' : 'Add Category'}
+              </button>
+
+            </div>
+          </form>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+export default AddCategory;
+
+
+
+4. Protect Add Category route (Admin only)
+File: src/App.jsx
+
+Add the following imports:
+import AddCategory from './pages/admin/AddCategory';
+import AdminRoute from './components/common/AdminRoute';
+
+
+Add this route inside your existing Routes:
+<Route
+  path="/admin/categories"
+  element={
+    <AdminRoute>
+      <AddCategory />
+    </AdminRoute>
+  }
+/>
+
+
+Your existing AdminRoute should check the logged-in user's role and allow only admin.
+5. Backend route protection
+Frontend protection alone is not sufficient. The backend must also verify the admin role.
+
+File: backend/src/routes/category.routes.js
+
+Your POST route should follow this pattern:
+router.post(
+  '/',
+  authenticate,
+  authorizeAdmin,
+  validate(createCategorySchema),
+  createCategory
+);
+
+
+Use your existing controller and middleware names where they differ.
+
+The category creation API should accept:
+{
+  "name": "Music Concert",
+  "description": "Live music and concert events"
+}
+
+
+Endpoint:
+
+POST http://localhost:5000/api/categories
+6. SOLID principles followed
+Principle	Implementation
+S – Single Responsibility	Category service handles API calls; page handles UI.
+O – Open/Closed	New category operations can be added without changing the form's existing responsibilities.
+L – Liskov Substitution	No inheritance hierarchy is needed here.
+I – Interface Segregation	Page uses only the category operations it needs.
+D – Dependency Inversion	Page depends on the category service abstraction rather than directly calling Axios.

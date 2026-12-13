@@ -65,7 +65,7 @@ describe('Home Page', () => {
     renderHome();
 
     expect(
-      screen.getByRole('link', { name: /add event/i })
+      screen.getByRole('link', { name: /manage events/i })
     ).toBeInTheDocument();
   });
 

@@ -1,7 +1,13 @@
 
 import { useEffect, useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router';
-import { Ticket, LogOut, UserRound, PlusCircle } from 'lucide-react';
+import {
+  Ticket,
+  LogOut,
+  UserRound,
+  PlusCircle,
+  Tag,
+} from 'lucide-react';
 
 import {
   getAuthSession,
@@ -76,15 +82,27 @@ export default function Navbar() {
           )}
 
           {isLoggedIn && isAdmin && (
-            <NavLink
-              to="/add-event"
-              className={navClass}
-            >
-              <span className="inline-flex items-center gap-1">
-                <PlusCircle size={16} />
-                Add Event
-              </span>
-            </NavLink>
+            <>
+              <NavLink
+                to="/admin/events"
+                className={navClass}
+              >
+                <span className="inline-flex items-center gap-1">
+                  <PlusCircle size={16} />
+                  Manage Events
+                </span>
+              </NavLink>
+
+              <NavLink
+                to="/admin/categories"
+                className={navClass}
+              >
+                <span className="inline-flex items-center gap-1">
+                  <Tag size={16} />
+                  Add Category
+                </span>
+              </NavLink>
+            </>
           )}
         </nav>
 

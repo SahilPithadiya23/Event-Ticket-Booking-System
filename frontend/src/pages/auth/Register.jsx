@@ -1,5 +1,6 @@
 
 import { useState } from 'react';
+import { useNavigate } from 'react-router';
 
 import AuthLayout from '../../components/auth/AuthLayout';
 import AuthInput from '../../components/auth/AuthInput';
@@ -8,6 +9,7 @@ import AuthMessage from '../../components/auth/AuthMessage';
 
 import { registerUser } from '../../services/authService';
 import { validateRegisterForm } from '../../utils/validators';
+import { saveAuthSession } from '../../utils/authStorage';
 
 const initialValues = {
   firstName: '',
@@ -18,6 +20,8 @@ const initialValues = {
 };
 
 function Register() {
+  const navigate = useNavigate();
+
   const [formData, setFormData] = useState(initialValues);
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(false);
@@ -63,8 +67,22 @@ function Register() {
         );
       }
 
-      setSuccess(response.message || 'Registration successful!');
-      setFormData(initialValues);
+      const user = response.data?.user;
+      const token = response.data?.token;
+
+      if (!user || !token) {
+        throw new Error(
+          'Registration successful, but login session could not be created. Please check the backend response.'
+        );
+      }
+
+      // Save the new user's authentication session.
+      saveAuthSession(user, token);
+
+      setSuccess('Registration successful! Redirecting...');
+
+      // Automatically enter the website.
+      navigate('/', { replace: true });
     } catch (error) {
       setApiError(
         error.message || 'Something went wrong. Please try again.'
@@ -138,9 +156,18 @@ function Register() {
           autoComplete="new-password"
         />
 
-        <p className="text-[11px] leading-4 text-gray-500">
-          Password must include uppercase, lowercase, number and special character.
-        </p>
+        <div className="rounded-lg bg-gray-50 px-3 py-2">
+          <p className="mb-1 text-xs font-semibold text-gray-700">
+            Password requirements:
+          </p>
+          <ul className="list-inside list-disc space-y-1 text-[11px] leading-4 text-gray-500">
+            <li>Minimum 8 characters</li>
+            <li>At least one uppercase letter (A-Z)</li>
+            <li>At least one lowercase letter (a-z)</li>
+            <li>At least one number (0-9)</li>
+            <li>At least one special character (@, #, !)</li>
+          </ul>
+        </div>
 
         <AuthMessage type="error" message={apiError} />
         <AuthMessage type="success" message={success} />
