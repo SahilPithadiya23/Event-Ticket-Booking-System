@@ -1,7 +1,5 @@
 # 🎟️ Event Ticket Booking System
 
-![Concert banner](frontend/public/images/concert-bg.jpg)
-
 A full-stack app to discover events, book tickets and manage seats, built as a TDD kata.
 
 ## Features
