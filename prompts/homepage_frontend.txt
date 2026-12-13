@@ -1,0 +1,61 @@
+Project: Event ticket booking system
+Task: create Homepage,Navbar,Footer at frontend side
+
+Ai Link: https://chatgpt.com/share/6b1e290d-7fc0-83ee-bbf3-29d6e9594db6
+Ai Tool: chatgpt
+
+Ai prompt: give me navbar,footer and homepage frontend code in react.js and tailwind css for my project event ticket booking system in navbar make simple like left side name and at middle event and right side login and register and in home page make image in herosection after that one search tab and then show cards of event and all this acording to the solid principle and TDD formate
+Ai responsive: Worked for 18s
+
+ZIP file ready
+Download Complete Navbar, Footer & Home Page Code (ZIP)⁠
+
+Included folder structure
+frontend/
+└── src/
+    ├── components/
+    │   ├── common/
+    │   │   ├── Navbar.jsx
+    │   │   └── Footer.jsx
+    │   └── events/
+    │       └── EventCard.jsx
+    ├── hooks/
+    │   └── useEvents.js
+    ├── services/
+    │   └── eventService.js
+    ├── pages/
+    │   └── user/
+    │       └── Home.jsx
+    └── tests/
+        ├── components/
+        │   ├── Navbar.test.jsx
+        │   ├── Footer.test.jsx
+        │   └── EventCard.test.jsx
+        └── pages/
+            └── Home.test.jsx
+UI design
+Navbar: Brand left, Events middle, Login and Register right.
+
+Hero Section: Large event background image, heading and Explore Events button.
+
+Search: Search events by name or location.
+
+Event Cards: Event image, title, date, location and ticket price.
+
+Footer: Brand, copyright and Explore Events link.
+
+TDD approach
+Red: Write test cases first.
+
+Green: Implement components to pass tests.
+
+Refactor: Keep components reusable and maintainable.
+
+Note: The code uses your existing React Router, Axios service and Tailwind CSS setup. Place your hero image at public/images/concert-bg.jpg.
+
+After copying the files, run:
+
+npm run test:run
+
+No unnecessary configuration or extra features have been added.
+

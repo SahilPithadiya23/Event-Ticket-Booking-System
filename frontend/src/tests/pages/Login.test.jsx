@@ -100,7 +100,7 @@ describe('Login Page', () => {
     fireEvent.click(screen.getByRole('button', { name: /login/i }));
 
     expect(
-      await screen.findByRole('button', { name: /logging in/i })
+      await screen.findByRole('button', { name: /please wait/i })
     ).toBeDisabled();
   });
 });

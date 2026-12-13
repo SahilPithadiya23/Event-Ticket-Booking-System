@@ -4,23 +4,14 @@ const express = require("express");
 const Event = require("../models/event.model");
 const Category = require("../models/category.model");
 
-const EventRepository =
-    require("../repositories/event.repository");
+const EventRepository = require("../repositories/event.repository");
+const CategoryRepository = require("../repositories/category.repository");
 
-const CategoryRepository =
-    require("../repositories/category.repository");
+const EventService = require("../services/event.service");
+const EventController = require("../controllers/event.controller");
 
-const EventService =
-    require("../services/event.service");
-
-const EventController =
-    require("../controllers/event.controller");
-
-const authenticate =
-    require("../middlewares/auth.middleware");
-
-const authorizeAdmin =
-    require("../middlewares/authorizeAdmin");
+const authenticate = require("../middlewares/auth.middleware");
+const authorizeAdmin = require("../middlewares/authorizeAdmin");
 
 const {
     createEventSchema,
@@ -28,29 +19,29 @@ const {
     validate
 } = require("../validators/event.validator");
 
-// Composition root wires all dependencies together.
 const router = express.Router();
 
-// Create repositories.
+// Repositories
 const eventRepository = new EventRepository(Event);
 const categoryRepository = new CategoryRepository(Category);
 
-// Inject both repositories into EventService.
+// Service
 const eventService = new EventService({
     eventRepository,
     categoryRepository
 });
 
-// Inject service into controller.
+// Controller
 const eventController = new EventController({
     eventService
 });
 
-// Register /search before /:id.
-router.get("/", authenticate, eventController.list);
+// PUBLIC ROUTES
+// Anyone can view and search events.
+router.get("/", eventController.list);
+router.get("/search", eventController.list);
 
-router.get("/search", authenticate, eventController.list);
-
+// ADMIN ONLY ROUTES
 router.post(
     "/",
     authenticate,

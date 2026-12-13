@@ -104,7 +104,7 @@ describe('Register Page', () => {
     );
 
     expect(
-      await screen.findByText(/first name is required/i)
+      await screen.findByText(/valid first name/i)
     ).toBeInTheDocument();
 
     expect(
@@ -196,7 +196,7 @@ describe('Register Page', () => {
     );
 
     expect(
-      await screen.findByText(/valid indian mobile number/i)
+      await screen.findByText(/valid 10-digit mobile number/i)
     ).toBeInTheDocument();
 
     expect(
@@ -225,7 +225,7 @@ describe('Register Page', () => {
     );
 
     const loadingButton = await screen.findByRole('button', {
-      name: /creating account/i,
+      name: /please wait/i,
     });
 
     expect(loadingButton).toBeDisabled();
